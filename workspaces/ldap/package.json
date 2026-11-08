@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/legacy-ldap",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "description": "The LDAP driver of the Leyyo legacy base, on ldapts: search, authenticate and change the entries of a directory (OpenLDAP, Active Directory, lldap)",
   "keywords": [
     "leyyo",
@@ -56,11 +56,11 @@
     "x:type": "tsc --noEmit"
   },
   "peerDependencies": {
-    "@leyyo/core": "^4.1.81",
+    "@leyyo/core": "^4.1.92",
     "@leyyo/legacy": "^0.1.0"
   },
   "devDependencies": {
-    "@leyyo/core": "^4.1.81",
+    "@leyyo/core": "^4.1.92",
     "@leyyo/legacy": "*"
   },
   "dependencies": {

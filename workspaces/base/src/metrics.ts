@@ -1,3 +1,5 @@
+import { testResets } from '@leyyo/core';
+
 /** A counter of `@leyyo/app-infra`, as far as the legacy base uses it. */
 interface MetricCounter {
   inc(labels: Readonly<Record<string, string>>, value?: number): void;
@@ -82,3 +84,8 @@ class LegacyMetricsImpl implements LegacyMetrics {
 
 /** The metrics of the legacy connections of the process. */
 export const legacyMetrics: LegacyMetrics = new LegacyMetricsImpl();
+
+// Back to the start in a test: testResets.$testRun() of @leyyo/core.
+testResets.register('leyyo.legacy.metrics', () => {
+  legacyMetrics.$testReset();
+});

@@ -1,4 +1,9 @@
-import { DeveloperError, type HookTransport, type TransportHookOptions } from '@leyyo/core';
+import {
+  DeveloperError,
+  type HookTransport,
+  type TransportHookOptions,
+  testResets,
+} from '@leyyo/core';
 import { LEGACY_DEFAULT_NAME, type LegacyBase } from './base.ts';
 import { legacyHooks, type LegacyHook } from './hooks.ts';
 
@@ -135,3 +140,8 @@ export class LegacyPoolImpl implements LegacyPool {
 
 /** The legacy connections of the process: `legacies.get('reports')`. */
 export const legacies: LegacyPool = new LegacyPoolImpl();
+
+// Back to the start in a test: testResets.$testRun() of @leyyo/core.
+testResets.register('leyyo.legacy.legacies', () => {
+  legacies.$testReset();
+});
