@@ -45,7 +45,7 @@ the server dropped it.
 ```ts
 import { LEGACY_LDAP_CONFIG, LegacyLdap } from '@leyyo/legacy-ldap';
 
-LegacyLdap.create().configure(LEGACY_LDAP_CONFIG).attach(); // LEGACY_LDAP_*
+LegacyLdap.configure(LEGACY_LDAP_CONFIG); // LEGACY_LDAP_*
 LegacyLdap.create('ad')
   .configure({ url: 'ldaps://ad.corp.local:636', bindDn, password, baseDn: 'dc=corp,dc=local' })
   .native({ tlsOptions: { ca: [corporateCa] } })

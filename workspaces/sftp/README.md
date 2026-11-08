@@ -47,7 +47,7 @@ its own, `LEGACY_SFTP_*`, with no fallback to `LEGACY_SSH_*`.
 ```ts
 import { LEGACY_SFTP_CONFIG, LegacySftp } from '@leyyo/legacy-sftp';
 
-LegacySftp.create().configure(LEGACY_SFTP_CONFIG).attach(); // LEGACY_SFTP_*
+LegacySftp.configure(LEGACY_SFTP_CONFIG); // LEGACY_SFTP_*
 LegacySftp.create('inbox') // LEGACY_SFTP_INBOX_* with the config, or the options:
   .configure({ host, user: 'partner', password, root: '/data/inbox', hostFingerprint })
   .attach();

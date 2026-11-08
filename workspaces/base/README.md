@@ -86,7 +86,7 @@ skipped then. `.hook(...)` is the one setup method that may be called several ti
 adds a hook:
 
 ```ts
-LegacySftp.create('reports').configure(LegacySftpConfig).hook(auditHook).attach();
+LegacySftp.named('reports').configure(LegacySftpConfig).hook(auditHook);
 ```
 
 A hook runs after the work and is never awaited by it; a failing hook is logged and dropped, so it

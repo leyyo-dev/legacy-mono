@@ -44,7 +44,7 @@ wrong WSDL stops the start.
 ```ts
 import { LEGACY_SOAP_CONFIG, LegacySoap } from '@leyyo/legacy-soap';
 
-LegacySoap.create().configure(LEGACY_SOAP_CONFIG).attach(); // LEGACY_SOAP_*
+LegacySoap.configure(LEGACY_SOAP_CONFIG); // LEGACY_SOAP_*
 LegacySoap.create('kps') // LEGACY_SOAP_KPS_* with the config, or the options:
   .configure({
     wsdlUrl: 'https://kps.example/Service.svc?wsdl', // or the path of a local file

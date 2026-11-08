@@ -46,7 +46,7 @@ applications never install it themselves.
 ```ts
 import { LEGACY_SSH_CONFIG, LegacySsh } from '@leyyo/legacy-ssh';
 
-LegacySsh.create().configure(LEGACY_SSH_CONFIG).attach(); // LEGACY_SSH_*
+LegacySsh.configure(LEGACY_SSH_CONFIG); // LEGACY_SSH_*
 LegacySsh.create('batch') // LEGACY_SSH_BATCH_* with the config, or the options:
   .configure({ host: 'batch.local', user: 'deploy', privateKey, hostFingerprint: 'SHA256:...' })
   .native({ keepaliveInterval: 30_000 })

@@ -44,7 +44,7 @@ The FTP driver of the Leyyo legacy base: the files of a folder on an FTP or FTPS
 ```ts
 import { LEGACY_FTP_CONFIG, LegacyFtp } from '@leyyo/legacy-ftp';
 
-LegacyFtp.create().configure(LEGACY_FTP_CONFIG).attach(); // LEGACY_FTP_*
+LegacyFtp.configure(LEGACY_FTP_CONFIG); // LEGACY_FTP_*
 LegacyFtp.create('bank')
   .configure({ host: 'ftp.bank.example', user, password, security: 'explicit', root: '/out' })
   .native({ secureOptions: { ca: bankCa } })

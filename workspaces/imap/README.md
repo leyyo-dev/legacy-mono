@@ -45,7 +45,7 @@ server dropped it, the next operation opens a new one (imapflow cannot connect a
 ```ts
 import { LEGACY_IMAP_CONFIG, LegacyImap } from '@leyyo/legacy-imap';
 
-LegacyImap.create().configure(LEGACY_IMAP_CONFIG).attach(); // LEGACY_IMAP_*
+LegacyImap.configure(LEGACY_IMAP_CONFIG); // LEGACY_IMAP_*
 LegacyImap.create('billing')
   .configure({ host: 'outlook.office365.com', user: 'billing@example.com', accessToken })
   .native({ tls: { ca: [corporateCa] } })
