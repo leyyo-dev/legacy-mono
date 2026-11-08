@@ -58,6 +58,29 @@ Errors: `LegacyUnavailableError` and `LegacyAuthenticationError` (503), `LegacyN
 (404), `LegacyConflictError` (409), `LegacyQuotaError` (429), `LegacyRequestError` (400) and
 `LegacySystemError`; the library's error is the cause.
 
+## Hooks
+
+`legacies.hook(...)` attaches a hook, so an application that comes later (a registry, a server of
+its own) learns which connections the service opens and closes (`docs/hooks.md` of
+leyyo/common-mono). It takes a `LegacyHook` (`opened`, `closed`) or a `HookTransport` of
+`@leyyo/core`, whose `send` gets the channels `legacy.opened` and `legacy.closed`:
+
+```ts
+legacies.hook({ opened: (e) => registry.opened(e), closed: (e) => registry.closed(e) });
+legacies.hook(transport, { digestKey: { id: 'k1', secret: hookKey } }); // a HookTransport
+```
+
+`opened` (`SourceOpened` of `@leyyo/core`) tells the area, the driver, its class and the name;
+whether options or a config were given (with the config's section and where each key came from,
+never a value); the resolved options with every `@Secret()` field of the driver's config as an
+HMAC-SHA256 digest made with `digestKey` (left out without a key); the fields only code gives, named
+in `omitted`; whether `.native(...)` was given (never its values). `closed` (`SourceClosed`) tells
+how long the connection was open.
+
+A hook runs after the work and is never awaited by it; a failing hook is logged and dropped, so it
+never fails `connect` or `close`. Nothing is built while no hook is attached. Only the application
+attaches.
+
 ## Health and metrics
 
 When the application has imported `@leyyo/app-infra`, `LegacyHost` gives every connection a

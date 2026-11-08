@@ -50,3 +50,8 @@ Decided 2026-11-08.
    mounted by the platform and used through `@leyyo/bucket-fs`.
 5. **Literals:** `LegacyFileType` (base), `LegacyFtpSecurity`, `LegacyLdapScope`,
    `LegacySoapSecurity`, `LegacySoapPasswordType`.
+6. **Hooks** (2026-11-08, `docs/hooks.md` of leyyo/common-mono). `legacies.hook(...)` takes a hook
+   of the area (`opened`, `closed`) or a transport (`legacy.opened`, `legacy.closed`); the base
+   sends `opened` after a successful `connect()` and `closed` from `close()`, through
+   `sourceHookTool` of `@leyyo/core`, so every driver has them. Secrets of the driver's config go
+   out as HMAC digests; nothing is built without a hook; a hook never fails the work.

@@ -20,6 +20,7 @@ export {
 } from './errors.ts';
 export type { LegacyFileBody, LegacyFileEntry, LegacyFiles, LegacyWriteOptions } from './files.ts';
 export { LegacyHost } from './host.ts';
+export type { LegacyHook } from './hooks.ts';
 export { InjectLegacy } from './inject.ts';
 export {
   legacyMetrics,

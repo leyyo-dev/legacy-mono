@@ -27,6 +27,11 @@ package's `src/fqn.ts` (`FQN.of('X')`, prefix `leyyo.legacy`), made with `leyyo 
 - `@leyyo/legacy-sftp` builds on `@leyyo/legacy-ssh` (`dsr.5.7`: its own config, no fallback).
 - The library of a driver is installed by that driver only and re-exported from it (`ssh2`,
   `basicFtp`, `ldapts`, `soap`, `imapflow`).
+- The base sends the hooks of `legacies.hook(...)` (`docs/hooks.md` of leyyo/common-mono):
+  `connect()` calls `sourceHookTool.opened` after a successful open and `close()` calls
+  `sourceHookTool.closed`, with the settings and the `.native(...)` the base keeps; drivers do
+  nothing for them. The hook set is `legacyHooks` in `src/hooks.ts`, not exported;
+  `legacies.$testReset()` forgets the hooks too.
 - Every package registers itself with `packageGuard` in `src/guard.ts`, the first import of its
   `index.ts`. Error texts and literal texts live in `src/assets/i18n/en.json`; a test checks them.
 

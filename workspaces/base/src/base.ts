@@ -1,4 +1,10 @@
-import { BaseError, DeveloperError, sourceSettings, type SourceSettings } from '@leyyo/core';
+import {
+  BaseError,
+  DeveloperError,
+  sourceHookTool,
+  sourceSettings,
+  type SourceSettings,
+} from '@leyyo/core';
 import {
   LegacyConflictError,
   LegacyNotFoundError,
@@ -6,6 +12,7 @@ import {
   LegacyUnavailableError,
   type LegacyErrorClass,
 } from './errors.ts';
+import { legacyHooks } from './hooks.ts';
 import { legacyMetrics, type LegacyOperation, type OperationResult } from './metrics.ts';
 
 /** The name of a legacy connection created without one. */
@@ -59,6 +66,8 @@ export abstract class LegacyBase<
   private _legacyResolved: O | undefined;
   private _legacyLeyyo: LegacyBaseLeyyo<O> | undefined;
   private _native: N | undefined;
+  /** When the connection opened, epoch milliseconds, for the `closed` hook. */
+  private _legacyOpenedAt = 0;
 
   /**
    * Takes the driver, the name, where the settings come from and what `.native(...)` gave.
@@ -131,6 +140,16 @@ export abstract class LegacyBase<
         throw this.mapError(e, 'connect');
       }
     });
+    this._legacyOpenedAt = Date.now();
+    sourceHookTool.opened(legacyHooks, {
+      area: 'legacy',
+      tech: this.tech,
+      name: this.name,
+      driver: this,
+      settings: this._legacySettings,
+      options: this.resolved(),
+      library: this._legacyLibrary,
+    });
   }
 
   /**
@@ -147,6 +166,13 @@ export abstract class LegacyBase<
       await this.shut(native);
     } catch (e) {
       throw this.mapError(e, 'close');
+    } finally {
+      sourceHookTool.closed(legacyHooks, {
+        area: 'legacy',
+        tech: this.tech,
+        name: this.name,
+        openedAt: this._legacyOpenedAt,
+      });
     }
   }
 

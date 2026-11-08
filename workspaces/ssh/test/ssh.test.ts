@@ -1,7 +1,7 @@
 import { Readable } from 'node:stream';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { DeveloperError } from '@leyyo/core';
-import { config, envSource } from '@leyyo/core';
+import { config, envSource, sourceHookTool, type SourceOpened } from '@leyyo/core';
 import {
   LegacyAuthenticationError,
   LegacyQuotaError,
@@ -297,5 +297,48 @@ describe('[4.2] config', () => {
       passphrase: 'phrase',
       connectTimeoutMs: 1000,
     });
+  });
+});
+
+describe('[4.3] hooks', () => {
+  let server: FakeSshServer;
+
+  beforeAll(async () => {
+    server = await startFakeSshServer();
+  });
+
+  afterAll(async () => {
+    await server.stop();
+  });
+
+  afterEach(() => {
+    legacies.$testReset();
+  });
+
+  it('[4.3.1] a @Secret field given in options goes out as a digest, never in clear', async () => {
+    const key = { id: 'k1', secret: 'hook-key' };
+    const opened: SourceOpened[] = [];
+    legacies.hook({ opened: (e) => void opened.push(e) }, { digestKey: key });
+    const ssh = LegacySsh.create('hooked')
+      .configure({
+        host: '127.0.0.1',
+        port: server.port,
+        user: FAKE_USER,
+        password: FAKE_PASSWORD,
+        hostFingerprint: server.fingerprint,
+      })
+      .attach();
+    await ssh.connect();
+    await ssh.close();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(opened[0]).toMatchObject({
+      area: 'legacy',
+      tech: 'ssh',
+      name: 'hooked',
+      given: 'options',
+      fields: { host: '127.0.0.1', user: FAKE_USER },
+    });
+    expect(opened[0]?.fields['password']).toEqual(sourceHookTool.digest(FAKE_PASSWORD, key));
+    expect(JSON.stringify(opened)).not.toContain(`"${FAKE_PASSWORD}"`);
   });
 });
