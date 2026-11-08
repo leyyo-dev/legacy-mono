@@ -17,16 +17,22 @@ import {
   type LegacySettings,
   type LegacyWriteOptions,
 } from '@leyyo/legacy';
-import { LegacySsh, LegacySshSetup, ssh2, type LegacySshNative } from '@leyyo/legacy-ssh';
+import {
+  LegacySsh,
+  LegacySshSetup,
+  ssh2,
+  type LegacySshNative,
+  type Ssh2,
+} from '@leyyo/legacy-ssh';
 import { LegacySftpConfig, type LegacySftpOptions } from './config/sftp.config.ts';
 
 /** The setup of `LegacySftp`: `.configure(...)`, `.native(...)` with ssh2's `ConnectConfig`, `.attach()`. */
 export class LegacySftpSetup extends LegacySshSetup<LegacySftpOptions, LegacySftp> {}
 
 // ssh2 comes with @leyyo/legacy-ssh, which re-exports it.
-type Client = ssh2.Client;
-type SFTPWrapper = ssh2.SFTPWrapper;
-type Stats = ssh2.Stats;
+type Client = Ssh2.Client;
+type SFTPWrapper = Ssh2.SFTPWrapper;
+type Stats = Ssh2.Stats;
 
 const { STATUS_CODE } = ssh2.utils.sftp;
 
@@ -98,7 +104,7 @@ export class LegacySftp extends LegacySsh<LegacySftpOptions> implements LegacyFi
   async list(path = ''): Promise<LegacyFileEntry[]> {
     const file = this._path(path, true);
     return this._files('list', async (sftp) => {
-      const items = await this._call<ssh2.FileEntryWithStats[]>((c) => {
+      const items = await this._call<Ssh2.FileEntryWithStats[]>((c) => {
         sftp.readdir(file.remote, c);
       });
       return items
@@ -476,9 +482,9 @@ export class LegacySftp extends LegacySsh<LegacySftpOptions> implements LegacyFi
   }
 
   /** The entry of a path from its attributes. */
-  private _entry(path: string, name: string, stats: Stats | ssh2.Attributes): LegacyFileEntry {
+  private _entry(path: string, name: string, stats: Stats | Ssh2.Attributes): LegacyFileEntry {
     // A server may leave out any attribute.
-    const { mode, size, mtime } = stats as Partial<ssh2.Attributes>;
+    const { mode, size, mtime } = stats as Partial<Ssh2.Attributes>;
     const type = TYPES[(mode ?? 0) & TYPE_MASK] ?? 'other';
     return {
       name,

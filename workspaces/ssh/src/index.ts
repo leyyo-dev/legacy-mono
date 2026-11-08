@@ -13,4 +13,4 @@ export {
   type LegacySshExecResult,
   type LegacySshNative,
 } from './ssh.ts';
-export * as ssh2 from 'ssh2';
+export { ssh2, type Ssh2 } from './library.ts';
