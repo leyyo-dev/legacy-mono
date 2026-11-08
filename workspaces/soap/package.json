@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/legacy-soap",
-  "version": "0.1.6",
+  "version": "0.1.7",
   "description": "The SOAP driver of the Leyyo legacy base: calls of a WSDL's operations on the soap library",
   "keywords": [
     "leyyo",
@@ -60,11 +60,11 @@
     "soap": "^1.14.0"
   },
   "peerDependencies": {
-    "@leyyo/core": "^4.1.92",
+    "@leyyo/core": "^4.1.108",
     "@leyyo/legacy": "^0.1.0"
   },
   "devDependencies": {
-    "@leyyo/core": "^4.1.92",
+    "@leyyo/core": "^4.1.108",
     "@leyyo/legacy": "*"
   }
 }

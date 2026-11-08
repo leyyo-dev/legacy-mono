@@ -67,6 +67,12 @@ export class LegacySetup<D extends LegacyBase, O extends object, C extends objec
     this._name = name ?? LEGACY_DEFAULT_NAME;
     this._create = create;
     this._own = own;
+    attachGuard.check({
+      kind: 'legacy connection',
+      name: this._name,
+      owner: '@leyyo/legacy',
+      skipCreator: true,
+    });
     connectionPool.track(this);
   }
 
