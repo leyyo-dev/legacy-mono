@@ -34,7 +34,7 @@ Workspaces (all share one version):
 - `workspaces/soap`: `@leyyo/legacy-soap`, calls of a WSDL's operations (`soap`).
 - `workspaces/imap`: `@leyyo/legacy-imap`, read and move the messages of a mailbox (`imapflow`).
 
-The design and its decisions are in `docs/design.md` (why there is no SMB package), the later
+The design and its decisions are in `docs/design.md`, the later
 phases in `docs/todo.md`.
 
 ## Commands

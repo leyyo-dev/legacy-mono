@@ -14,7 +14,6 @@ Decided 2026-11-08.
 | `workspaces/ssh`  | `@leyyo/legacy-ssh`  | `LegacySsh`  | `ssh2`      | commands on a remote shell                     |
 | `workspaces/sftp` | `@leyyo/legacy-sftp` | `LegacySftp` | `ssh2`      | files over SFTP, on the SSH driver             |
 | `workspaces/ftp`  | `@leyyo/legacy-ftp`  | `LegacyFtp`  | `basic-ftp` | files over FTP and FTPS                        |
-| `workspaces/smb`  | `@leyyo/legacy-smb`  | `LegacySmb`  | (see below) | files on a Windows share                       |
 | `workspaces/ldap` | `@leyyo/legacy-ldap` | `LegacyLdap` | `ldapts`    | search, authenticate, change entries           |
 | `workspaces/soap` | `@leyyo/legacy-soap` | `LegacySoap` | `soap`      | calls of a WSDL's operations                   |
 | `workspaces/imap` | `@leyyo/legacy-imap` | `LegacyImap` | `imapflow`  | read and move the messages of a mailbox        |
@@ -47,11 +46,7 @@ Decided 2026-11-08.
 3. **`@leyyo/bucket-sftp` will build on `@leyyo/legacy-sftp`** (bucket-mono, on hold): the bucket
    layout of `@leyyo/bucket-fs` over this package's connection (`dsr.5`: its config falls back to
    `LEGACY_SFTP_*`, and an attached `LegacySftp` with the same parameters is shared).
-4. **No SMB package** (2026-11-08). No Node SMB2/3 library works against Samba 4: `@marsaud/smb2`,
-   `smb2`, `v9u-smb2` and their forks are unmaintained SMB 2.0 clients; `node-smb2` neither
-   overwrites nor renames onto an existing file; `smb3-client` (TypeScript, SMB 2.1-3.1.1, the best
-   design) fails `readdir` on Samba (its open issues #9/#11). A Windows share is mounted by the
-   platform (Kubernetes: the SMB CSI driver `smb.csi.k8s.io`) and used through
-   `@leyyo/bucket-fs`. Revisit when `smb3-client` releases its Samba fixes.
+4. **No SMB** (2026-11-08): not needed, and not planned. A Windows share, should one come up, is
+   mounted by the platform and used through `@leyyo/bucket-fs`.
 5. **Literals:** `LegacyFileType` (base), `LegacyFtpSecurity`, `LegacyLdapScope`,
    `LegacySoapSecurity`, `LegacySoapPasswordType`.
