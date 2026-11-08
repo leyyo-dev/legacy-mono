@@ -13,6 +13,7 @@ import {
   type LegacyFileBody,
   type LegacyFileEntry,
   type LegacyFiles,
+  type LegacyBaseLeyyo,
   type LegacyFileType,
   type LegacySettings,
   type LegacyWriteOptions,
@@ -53,6 +54,23 @@ const TYPES: Readonly<Record<number, LegacyFileType>> = {
   0o120000: 'symlink',
 };
 
+/**
+ * What only the packages of leyyo use of an SFTP connection (`nam.1.6`): the view of the base and
+ * the SFTP channel itself, for a package that needs more than the file operations (ranges,
+ * exclusive writes), e.g. `@leyyo/bucket-sftp`.
+ * @internal
+ */
+export interface LegacySftpLeyyo extends LegacyBaseLeyyo<LegacySftpOptions> {
+  /**
+   * The SFTP channel of the open connection: the open one, or a new one once the connection is up
+   * again after a drop. Its paths are the server's, not relative to `root`; nothing it does is
+   * measured, mapped or limited by `timeoutMs`, and the caller never closes it.
+   * @throws {LegacyUnavailableError} when the connection is not open or is being closed, and the
+   * errors of ssh2 when connecting again fails.
+   */
+  channel(): Promise<SFTPWrapper>;
+}
+
 /** A path of the connection: as the caller sees it, and as the server does. */
 interface FilePath {
   /** Relative to the root, normalized: `reports/2026/a.csv`; `''` for the root. */
@@ -77,6 +95,7 @@ export class LegacySftp extends LegacySsh<LegacySftpOptions> implements LegacyFi
   private _sftp: SFTPWrapper | undefined;
   private _opening: Promise<SFTPWrapper> | undefined;
   private _rootPath: string | undefined;
+  private _sftpLeyyo: LegacySftpLeyyo | undefined;
 
   /** The setup of an SFTP connection. */
   static override create(name?: string): LegacySftpSetup {
@@ -94,6 +113,22 @@ export class LegacySftp extends LegacySsh<LegacySftpOptions> implements LegacyFi
     library: LegacySshNative | undefined,
   ) {
     super(name, settings, library, 'sftp');
+  }
+
+  /**
+   * The view of the connection for the packages of leyyo, with its SFTP channel.
+   * @internal
+   */
+  override get $leyyo(): LegacySftpLeyyo {
+    if (this._sftpLeyyo === undefined) {
+      const base = super.$leyyo;
+      this._sftpLeyyo = {
+        options: () => base.options(),
+        library: base.library,
+        channel: async () => this._channel(this.getOpenNative('channel')),
+      };
+    }
+    return this._sftpLeyyo;
   }
 
   /**

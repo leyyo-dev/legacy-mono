@@ -257,6 +257,35 @@ describe('[3] fake SFTP server', () => {
       expect(results.some((r) => r instanceof LegacyUnavailableError)).toBe(true);
       await sftp.close();
     });
+
+    it('[3.2.6] $leyyo.channel() gives the SFTP channel, again after a drop', async () => {
+      const sftp = LegacySftp.create('channel')
+        .configure(optionsOf('files'))
+        .native({ keepaliveInterval: 0 })
+        .attach();
+      await expect(sftp.$leyyo.channel()).rejects.toThrow(LegacyUnavailableError);
+      await sftp.connect();
+      expect(sftp.$leyyo.options().root).toBe('files');
+      expect(sftp.$leyyo.library).toEqual({ keepaliveInterval: 0 });
+      const channel = await sftp.$leyyo.channel();
+      expect(await sftp.$leyyo.channel()).toBe(channel);
+      // Its paths are the server's: the root is not added.
+      const isFolder = (wrapper: typeof channel, path: string): Promise<boolean> =>
+        new Promise((resolve) => {
+          wrapper.stat(path, (e, stats) => {
+            resolve(e === undefined && stats.isDirectory());
+          });
+        });
+      expect(await isFolder(channel, 'files')).toBe(true);
+      server.drop();
+      await vi.waitFor(async () => {
+        const again = await sftp.$leyyo.channel();
+        expect(again).not.toBe(channel);
+        expect(await isFolder(again, 'files')).toBe(true);
+      });
+      await sftp.close();
+      await expect(sftp.$leyyo.channel()).rejects.toThrow(LegacyUnavailableError);
+    });
   });
 });
 

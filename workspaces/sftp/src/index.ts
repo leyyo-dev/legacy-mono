@@ -5,4 +5,4 @@ export {
   LegacySftpConfig,
   type LegacySftpOptions,
 } from './config/sftp.config.ts';
-export { LegacySftp, LegacySftpSetup } from './sftp.ts';
+export { LegacySftp, LegacySftpSetup, type LegacySftpLeyyo } from './sftp.ts';
