@@ -1,6 +1,6 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { Agent } from 'node:https';
-import { BaseError, DeveloperError, logger } from '@leyyo/core';
+import { BaseError, DeveloperError, logger, type HookSet } from '@leyyo/core';
 import {
   LegacyAuthenticationError,
   LegacyBase,
@@ -12,6 +12,7 @@ import {
   LegacyUnavailableError,
   type LegacyErrorClass,
   type LegacySettings,
+  type LegacyHook,
 } from '@leyyo/legacy';
 import { createClientAsync, WSSecurity, type Client, type IOptions } from 'soap';
 import {
@@ -168,7 +169,7 @@ export class LegacySoap extends LegacyBase<Client, LegacySoapOptions, LegacySoap
   static create(name?: string): LegacySoapSetup {
     return new LegacySoapSetup(
       name,
-      (settings, n, library) => new LegacySoap(n, settings, library),
+      (settings, n, library, hooks) => new LegacySoap(n, settings, library, hooks),
       LegacySoapConfig,
     );
   }
@@ -177,8 +178,9 @@ export class LegacySoap extends LegacyBase<Client, LegacySoapOptions, LegacySoap
     name: string,
     settings: LegacySettings<LegacySoapOptions, LegacySoapConf>,
     library: LegacySoapNative | undefined,
+    hooks: HookSet<LegacyHook> | undefined,
   ) {
-    super('soap', name, settings, library);
+    super('soap', name, settings, library, hooks);
     this._library = library ?? {};
   }
 

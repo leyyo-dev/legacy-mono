@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { Readable } from 'node:stream';
-import { DeveloperError, logger } from '@leyyo/core';
+import { DeveloperError, logger, type HookSet } from '@leyyo/core';
 import {
   LegacyAuthenticationError,
   LegacyBase,
@@ -9,6 +9,7 @@ import {
   LegacyUnavailableError,
   type LegacyErrorClass,
   type LegacySettings,
+  type LegacyHook,
 } from '@leyyo/legacy';
 import { Client, type ClientChannel, type ConnectConfig } from 'ssh2';
 import { LegacySshConfig, type LegacySshOptions } from './config/ssh.config.ts';
@@ -124,19 +125,20 @@ export class LegacySsh<O extends LegacySshOptions = LegacySshOptions> extends Le
   static create(name?: string): LegacySshSetup {
     return new LegacySshSetup<LegacySshOptions, LegacySsh>(
       name,
-      (settings, n, library) => new LegacySsh(n, settings, library),
+      (settings, n, library, hooks) => new LegacySsh(n, settings, library, hooks),
       LegacySshConfig,
     );
   }
 
-  /** Takes the name, where the settings come from, `.native(...)` and the driver (`ssh`). */
+  /** Takes the name, where the settings come from, `.native(...)`, the own hooks and the driver (`ssh`). */
   protected constructor(
     name: string,
     settings: LegacySettings<O, O>,
     library: LegacySshNative | undefined,
+    hooks: HookSet<LegacyHook> | undefined,
     tech = 'ssh',
   ) {
-    super(tech, name, settings, library);
+    super(tech, name, settings, library, hooks);
   }
 
   /**

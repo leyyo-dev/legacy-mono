@@ -3,6 +3,7 @@ import {
   DeveloperError,
   sourceHookTool,
   sourceSettings,
+  type HookSet,
   type SourceSettings,
 } from '@leyyo/core';
 import {
@@ -12,7 +13,7 @@ import {
   LegacyUnavailableError,
   type LegacyErrorClass,
 } from './errors.ts';
-import { legacyHooks } from './hooks.ts';
+import { legacyHooks, type LegacyHook } from './hooks.ts';
 import { legacyMetrics, type LegacyOperation, type OperationResult } from './metrics.ts';
 
 /** The name of a legacy connection created without one. */
@@ -63,6 +64,8 @@ export abstract class LegacyBase<
   readonly tech: string;
   private readonly _legacySettings: LegacySettings<O, C>;
   private readonly _legacyLibrary: unknown;
+  /** The connection's own hooks, from `.hook(...)` of its setup. */
+  private readonly _legacyHooks: HookSet<LegacyHook> | undefined;
   private _legacyResolved: O | undefined;
   private _legacyLeyyo: LegacyBaseLeyyo<O> | undefined;
   private _native: N | undefined;
@@ -70,7 +73,8 @@ export abstract class LegacyBase<
   private _legacyOpenedAt = 0;
 
   /**
-   * Takes the driver, the name, where the settings come from and what `.native(...)` gave.
+   * Takes the driver, the name, where the settings come from and what `.native(...)` gave,
+   * and the hooks `.hook(...)` gave.
    * @throws {DeveloperError} `leyyo.legacy.invalid-name`.
    */
   protected constructor(
@@ -78,6 +82,7 @@ export abstract class LegacyBase<
     name: string | undefined,
     settings: LegacySettings<O, C>,
     library?: unknown,
+    hooks?: HookSet<LegacyHook>,
   ) {
     const given = name ?? LEGACY_DEFAULT_NAME;
     if (!NAME.test(given)) {
@@ -91,6 +96,7 @@ export abstract class LegacyBase<
     this.name = given;
     this._legacySettings = settings;
     this._legacyLibrary = library;
+    this._legacyHooks = hooks;
   }
 
   /**
@@ -149,6 +155,7 @@ export abstract class LegacyBase<
       settings: this._legacySettings,
       options: this.resolved(),
       library: this._legacyLibrary,
+      own: this._legacyHooks,
     });
   }
 
@@ -172,6 +179,7 @@ export abstract class LegacyBase<
         tech: this.tech,
         name: this.name,
         openedAt: this._legacyOpenedAt,
+        own: this._legacyHooks,
       });
     }
   }

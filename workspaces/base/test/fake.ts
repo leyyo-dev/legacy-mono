@@ -1,3 +1,4 @@
+import type { HookSet } from '@leyyo/core';
 import {
   LegacyBase,
   LegacyConflictError,
@@ -6,6 +7,7 @@ import {
   type LegacyErrorClass,
   type LegacyOptions,
   type LegacySettings,
+  type LegacyHook,
 } from '@leyyo/legacy';
 
 /** A fake native client: what was called, and what the next call throws. */
@@ -34,11 +36,19 @@ export class FakeLegacy extends LegacyBase<FakeClient> {
   failOpen: Error | undefined;
 
   static create(name?: string): FakeSetup {
-    return new FakeSetup(name, (settings, n) => new FakeLegacy(n, settings), undefined);
+    return new FakeSetup(
+      name,
+      (settings, n, _library, hooks) => new FakeLegacy(n, settings, hooks),
+      undefined,
+    );
   }
 
-  protected constructor(name: string, settings: LegacySettings<LegacyOptions, LegacyOptions>) {
-    super('fake', name, settings);
+  protected constructor(
+    name: string,
+    settings: LegacySettings<LegacyOptions, LegacyOptions>,
+    hooks: HookSet<LegacyHook> | undefined,
+  ) {
+    super('fake', name, settings, undefined, hooks);
   }
 
   /** The options, as the driver reads them when it opens. */
@@ -88,6 +98,10 @@ export class FakeLegacy extends LegacyBase<FakeClient> {
 /** Another driver class, for the class checks of the pool. */
 export class OtherLegacy extends FakeLegacy {
   static override create(name?: string): FakeSetup {
-    return new FakeSetup(name, (settings, n) => new OtherLegacy(n, settings), undefined);
+    return new FakeSetup(
+      name,
+      (settings, n, _library, hooks) => new OtherLegacy(n, settings, hooks),
+      undefined,
+    );
   }
 }

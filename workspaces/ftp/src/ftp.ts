@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { PassThrough, Readable, Writable } from 'node:stream';
-import { DeveloperError, logger } from '@leyyo/core';
+import { DeveloperError, logger, type HookSet } from '@leyyo/core';
 import {
   LegacyAuthenticationError,
   LegacyBase,
@@ -17,6 +17,7 @@ import {
   type LegacyFiles,
   type LegacySettings,
   type LegacyWriteOptions,
+  type LegacyHook,
 } from '@leyyo/legacy';
 import {
   Client,
@@ -109,7 +110,7 @@ export class LegacyFtp extends LegacyBase<Client, LegacyFtpOptions> implements L
   static create(name?: string): LegacyFtpSetup {
     return new LegacyFtpSetup(
       name,
-      (settings, n, library) => new LegacyFtp(n, settings, library),
+      (settings, n, library, hooks) => new LegacyFtp(n, settings, library, hooks),
       LegacyFtpConfig,
     );
   }
@@ -118,8 +119,9 @@ export class LegacyFtp extends LegacyBase<Client, LegacyFtpOptions> implements L
     name: string,
     settings: LegacySettings<LegacyFtpOptions, LegacyFtpOptions>,
     library: LegacyFtpNative | undefined,
+    hooks: HookSet<LegacyHook> | undefined,
   ) {
-    super('ftp', name, settings, library);
+    super('ftp', name, settings, library, hooks);
     this._library = library ?? {};
   }
 

@@ -1,5 +1,5 @@
 import { finished, type Readable } from 'node:stream';
-import { DeveloperError, logger } from '@leyyo/core';
+import { DeveloperError, logger, type HookSet } from '@leyyo/core';
 import {
   LegacyAuthenticationError,
   LegacyBase,
@@ -12,6 +12,7 @@ import {
   LegacyUnavailableError,
   type LegacyErrorClass,
   type LegacySettings,
+  type LegacyHook,
 } from '@leyyo/legacy';
 import {
   AuthenticationFailure,
@@ -151,7 +152,7 @@ export class LegacyImap extends LegacyBase<ImapFlow, LegacyImapOptions> {
   static create(name?: string): LegacyImapSetup {
     return new LegacyImapSetup(
       name,
-      (settings, n, library) => new LegacyImap(n, settings, library),
+      (settings, n, library, hooks) => new LegacyImap(n, settings, library, hooks),
       LegacyImapConfig,
     );
   }
@@ -160,8 +161,9 @@ export class LegacyImap extends LegacyBase<ImapFlow, LegacyImapOptions> {
     name: string,
     settings: LegacySettings<LegacyImapOptions, LegacyImapOptions>,
     library: LegacyImapNative | undefined,
+    hooks: HookSet<LegacyHook> | undefined,
   ) {
-    super('imap', name, settings, library);
+    super('imap', name, settings, library, hooks);
   }
 
   /**

@@ -29,9 +29,16 @@ package's `src/fqn.ts` (`FQN.of('X')`, prefix `leyyo.legacy`), made with `leyyo 
   `basicFtp`, `ldapts`, `soap`, `imapflow`).
 - The base sends the hooks of `legacies.hook(...)` (`docs/hooks.md` of leyyo/common-mono):
   `connect()` calls `sourceHookTool.opened` after a successful open and `close()` calls
-  `sourceHookTool.closed`, with the settings and the `.native(...)` the base keeps; drivers do
-  nothing for them. The hook set is `legacyHooks` in `src/hooks.ts`, not exported;
+  `sourceHookTool.closed`, with the settings and the `.native(...)` the base keeps; drivers only
+  forward a connection's own hooks (below). The hook set is `legacyHooks` in `src/hooks.ts`, not exported;
   `legacies.$testReset()` forgets the hooks too.
+- A connection's own hooks: `.hook(...)` of `LegacySetup` collects them into a `HookSet` made for the
+  connection, which the factory gets as its fourth argument and the driver passes on to
+  `LegacyBase`'s constructor after the library (`undefined` without one), as it passes `.native(...)`.
+  The base gives it as `own` to `sourceHookTool.opened` and `closed`; `legacies.hook(...)` takes
+  `HookAddOptions` (`override`). A new driver forwards `hooks` the same way. `LegacySsh` takes
+  them before its `tech`, so `LegacySftp` passes them on. A `LegacySftp` that bucket-sftp shares
+  keeps the hooks of its own setup.
 - Every package registers itself with `packageGuard` in `src/guard.ts`, the first import of its
   `index.ts`. Error texts and literal texts live in `src/assets/i18n/en.json`; a test checks them.
 

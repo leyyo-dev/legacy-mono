@@ -1,4 +1,4 @@
-import { DeveloperError, logger } from '@leyyo/core';
+import { DeveloperError, logger, type HookSet } from '@leyyo/core';
 import {
   LegacyAuthenticationError,
   LegacyBase,
@@ -10,6 +10,7 @@ import {
   LegacyUnavailableError,
   type LegacyErrorClass,
   type LegacySettings,
+  type LegacyHook,
 } from '@leyyo/legacy';
 import {
   Change,
@@ -157,7 +158,7 @@ export class LegacyLdap extends LegacyBase<Client, LegacyLdapOptions> {
   static create(name?: string): LegacyLdapSetup {
     return new LegacyLdapSetup(
       name,
-      (settings, n, library) => new LegacyLdap(n, settings, library),
+      (settings, n, library, hooks) => new LegacyLdap(n, settings, library, hooks),
       LegacyLdapConfig,
     );
   }
@@ -166,8 +167,9 @@ export class LegacyLdap extends LegacyBase<Client, LegacyLdapOptions> {
     name: string,
     settings: LegacySettings<LegacyLdapOptions, LegacyLdapOptions>,
     library: LegacyLdapNative | undefined,
+    hooks: HookSet<LegacyHook> | undefined,
   ) {
-    super('ldap', name, settings, library);
+    super('ldap', name, settings, library, hooks);
   }
 
   /**

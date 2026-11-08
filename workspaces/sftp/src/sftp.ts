@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { posix } from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
-import { DeveloperError } from '@leyyo/core';
+import { DeveloperError, type HookSet } from '@leyyo/core';
 import {
   LegacyAuthenticationError,
   LegacyConflictError,
@@ -17,6 +17,7 @@ import {
   type LegacyFileType,
   type LegacySettings,
   type LegacyWriteOptions,
+  type LegacyHook,
 } from '@leyyo/legacy';
 import {
   LegacySsh,
@@ -101,18 +102,19 @@ export class LegacySftp extends LegacySsh<LegacySftpOptions> implements LegacyFi
   static override create(name?: string): LegacySftpSetup {
     return new LegacySftpSetup(
       name,
-      (settings, n, library) => new LegacySftp(n, settings, library),
+      (settings, n, library, hooks) => new LegacySftp(n, settings, library, hooks),
       LegacySftpConfig,
     );
   }
 
-  /** Takes the name, where the settings come from and `.native(...)`. */
+  /** Takes the name, where the settings come from, `.native(...)` and the own hooks. */
   protected constructor(
     name: string,
     settings: LegacySettings<LegacySftpOptions, LegacySftpOptions>,
     library: LegacySshNative | undefined,
+    hooks: HookSet<LegacyHook> | undefined,
   ) {
-    super(name, settings, library, 'sftp');
+    super(name, settings, library, hooks, 'sftp');
   }
 
   /**
