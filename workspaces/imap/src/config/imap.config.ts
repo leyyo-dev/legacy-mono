@@ -1,0 +1,56 @@
+import { Config, Field, Secret } from '@leyyo/core';
+import type { LegacyOptions } from '@leyyo/legacy';
+
+/** The FQN of `LegacyImapConfig`, its token in `.configure(...)`. */
+export const LEGACY_IMAP_CONFIG = 'leyyo.legacy.imap.LegacyImapConfig';
+
+/**
+ * The options of an IMAP connection. The other options of imapflow (`tls`, `doSTARTTLS`, a
+ * `logger`, `proxy`, IDLE and the limits of a response) go to `.native(...)`.
+ */
+export interface LegacyImapOptions extends LegacyOptions {
+  /** The server: a host name or an IP address. */
+  readonly host: string;
+  /** The port of the server; `993` with `secure`, `143` without it, when missing. */
+  readonly port?: number | undefined;
+  /**
+   * Whether the connection is TLS from the start (IMAPS, the default). With `false` the
+   * connection must upgrade with STARTTLS before it logs in, unless `.native({ doSTARTTLS: false })`
+   * allows a cleartext one (a local test server).
+   */
+  readonly secure?: boolean | undefined;
+  /** The user to log in as, often the address of the mailbox. */
+  readonly user: string;
+  /** The password of the user. */
+  readonly password?: string | undefined;
+  /** An OAuth2 access token (XOAUTH2) instead of the password; it wins over `password`. */
+  readonly accessToken?: string | undefined;
+}
+
+/**
+ * The config of an IMAP connection, `LEGACY_IMAP_*`, read only when a connection uses it
+ * (`.configure(LEGACY_IMAP_CONFIG)`). imapflow reads no environment variable, so there are no
+ * aliases.
+ */
+@Config(LEGACY_IMAP_CONFIG, { prefix: 'LEGACY_IMAP', onDemand: true })
+export class LegacyImapConfig implements LegacyImapOptions {
+  /** `LEGACY_IMAP_HOST`: the server. */
+  @Field('text') host!: string;
+  /** `LEGACY_IMAP_PORT`: the port; `993` with `secure`, `143` without it, when missing. */
+  @Field('integer | undefined') port: number | undefined;
+  /** `LEGACY_IMAP_SECURE`: whether the connection is TLS from the start; `true` when missing. */
+  @Field('boolean | undefined') secure: boolean | undefined;
+  /** `LEGACY_IMAP_USER`: the user to log in as. */
+  @Field('text') user!: string;
+  /** `LEGACY_IMAP_PASSWORD`: the password of the user. */
+  @Field('text | undefined') @Secret() password: string | undefined;
+  /** `LEGACY_IMAP_ACCESS_TOKEN`: an OAuth2 access token instead of the password. */
+  @Field('text | undefined') @Secret() accessToken: string | undefined;
+  /** `LEGACY_IMAP_CONNECT_TIMEOUT_MS`: how long connecting may take; 90 seconds when missing. */
+  @Field('integer | undefined') connectTimeoutMs: number | undefined;
+  /**
+   * `LEGACY_IMAP_TIMEOUT_MS`: how long the server may stay silent before the connection is given
+   * up; 5 minutes when missing.
+   */
+  @Field('integer | undefined') timeoutMs: number | undefined;
+}

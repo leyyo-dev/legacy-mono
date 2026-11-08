@@ -1,0 +1,127 @@
+<!-- prettier-ignore-start -->
+<!-- banner:start -->
+```text
+░██
+░██
+░██ ░███████  ░████████ ░██████  ░███████ ░██    ░██
+░██░██    ░██░██    ░██      ░██░██    ░██░██    ░██
+░██░█████████░██    ░██ ░███████░██       ░██    ░██
+░██░██       ░██   ░███░██   ░██░██    ░██░██   ░███
+░██ ░███████  ░█████░██ ░█████░██░███████  ░█████░██
+                    ░██                          ░██
+              ░███████                     ░███████
+
+░██       ░██
+░██       ░██
+░██ ░████████ ░██████  ░████████
+░██░██    ░██      ░██ ░██    ░██
+░██░██    ░██ ░███████ ░██    ░██
+░██░██   ░███░██   ░██ ░███   ░██
+░██ ░█████░██ ░█████░██░██░█████
+                       ░██
+                       ░██
+```
+<!-- banner:end -->
+<!-- prettier-ignore-end -->
+
+🟩 leyyo
+🟩 legacy
+🟩 ldap
+🟩 directory
+🟩 active-directory
+
+🟦 typescript
+
+🟥 x-be-component
+🟥 x-mr-child
+
+# @leyyo/legacy-ldap
+
+The LDAP driver of the Leyyo legacy base: a directory (OpenLDAP, Active Directory, 389 Directory
+Server, lldap) on [ldapts](https://github.com/ldapts/ldapts). The connection binds as the service
+account when it opens and binds again (after StartTLS when it is set) on the first operation after
+the server dropped it.
+
+```ts
+import { LEGACY_LDAP_CONFIG, LegacyLdap } from '@leyyo/legacy-ldap';
+
+LegacyLdap.create().configure(LEGACY_LDAP_CONFIG).attach(); // LEGACY_LDAP_*
+LegacyLdap.create('ad')
+  .configure({ url: 'ldaps://ad.corp.local:636', bindDn, password, baseDn: 'dc=corp,dc=local' })
+  .native({ tlsOptions: { ca: [corporateCa] } })
+  .attach();
+```
+
+`.configure(...)` takes `url` (required, `ldap://` or `ldaps://`), `bindDn` and `password` (the
+service account; anonymous without them), `baseDn` (where searches start), `startTls` (upgrade an
+`ldap://` connection before the bind), `connectTimeoutMs` and `timeoutMs`. `.native(...)` takes
+ldapts' `ClientOptions` without `url`, `timeout`, `connectTimeout` and `autoRebind`: `tlsOptions`
+(a CA, `rejectUnauthorized`), which serve `ldaps://` and StartTLS alike, `strictDN`,
+`createConnection`.
+
+## Operations
+
+| Method                                                          | What it does                                                                                 |
+| --------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| `search(filter, { base, scope, attributes, sizeLimit, paged })` | the entries that match; `scope` is `base`, `one` or `sub` (the default)                      |
+| `findOne(filter, { base, scope, attributes })`                  | the first entry that matches, or `undefined`                                                 |
+| `authenticate(dn, password)`                                    | whether the password is the user's, by a bind on a client of its own; a wrong one is `false` |
+| `add(dn, attributes)`                                           | adds an entry                                                                                |
+| `modify(dn, changes)`                                           | applies ldapts `Change` objects                                                              |
+| `delete(dn)`                                                    | deletes an entry                                                                             |
+| `compare(dn, attribute, value)`                                 | whether the attribute has the value                                                          |
+
+The base of a search is its `base` option, else `baseDn`. A filter is a text or an ldapts filter
+object. **Never put a value of a user into a filter text by hand**: build the text with ldapts'
+`escapeFilter` tag, which escapes every value, or use the filter objects. `authenticate` answers
+`false` for an empty password without asking the server (LDAP takes it as an anonymous bind).
+
+```ts
+import { ldapts } from '@leyyo/legacy-ldap';
+
+const user = await ldap.findOne(ldapts.escapeFilter`(&(objectClass=person)(uid=${name}))`);
+const same = await ldap.findOne(new ldapts.EqualityFilter({ attribute: 'uid', value: name }));
+const isValid = user !== undefined && (await ldap.authenticate(user.dn, password));
+```
+
+The errors of the server are mapped by their result code: 49 and the other credential and right
+codes to `LegacyAuthenticationError`, 32 to `LegacyNotFoundError`, 68 to `LegacyConflictError`,
+51, 52 and 53 to `LegacyUnavailableError`, 4 and 11 to `LegacyQuotaError`, 87, 34, 21 and the
+other request codes to `LegacyRequestError`; a lost connection is `LegacyUnavailableError`.
+
+<!-- lists:start -->
+
+## Environment variables
+
+| Key                              | Type                 | Default    | Secret | Aliases |
+| -------------------------------- | -------------------- | ---------- | ------ | ------- |
+| `LEGACY_LDAP_URL`                | text                 | (required) |        |         |
+| `LEGACY_LDAP_BIND_DN`            | text \| undefined    | (optional) |        |         |
+| `LEGACY_LDAP_PASSWORD`           | text \| undefined    | (optional) | secret |         |
+| `LEGACY_LDAP_BASE_DN`            | text \| undefined    | (optional) |        |         |
+| `LEGACY_LDAP_START_TLS`          | boolean \| undefined | (optional) |        |         |
+| `LEGACY_LDAP_CONNECT_TIMEOUT_MS` | integer \| undefined | (optional) |        |         |
+| `LEGACY_LDAP_TIMEOUT_MS`         | integer \| undefined | (optional) |        |         |
+
+Read only when an instance is configured with the config of the driver (on demand); an instance
+named other than `main` reads the same keys with its name after the prefix (`LEGACY_LDAP_AD_URL`).
+
+## Errors
+
+The package defines no error classes; it throws those of `@leyyo/legacy`.
+
+## Developer error codes
+
+| Code                                   | When                                         |
+| -------------------------------------- | -------------------------------------------- |
+| `leyyo.legacy.ldap.invalid-url`        | the URL is not `ldap://` or `ldaps://`       |
+| `leyyo.legacy.ldap.start-tls-on-ldaps` | `startTls` with an `ldaps://` URL            |
+| `leyyo.legacy.ldap.missing-base`       | a search without `base` and without `baseDn` |
+
+## Literals
+
+| Literal           | Values               | FQN                                 |
+| ----------------- | -------------------- | ----------------------------------- |
+| `LegacyLdapScope` | `base`, `one`, `sub` | `leyyo.legacy.ldap.LegacyLdapScope` |
+
+<!-- lists:end -->

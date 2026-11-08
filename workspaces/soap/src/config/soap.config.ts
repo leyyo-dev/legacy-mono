@@ -1,0 +1,66 @@
+import { Config, Field, Secret } from '@leyyo/core';
+import type { LegacyOptions } from '@leyyo/legacy';
+import type { LegacySoapPasswordType } from '../legacy-soap-password-type.ts';
+import type { LegacySoapSecurity } from '../legacy-soap-security.ts';
+
+/** The FQN of `LegacySoapConfig`, its token in `.configure(...)`. */
+export const LEGACY_SOAP_CONFIG = 'leyyo.legacy.soap.LegacySoapConfig';
+
+/**
+ * A SOAP header: XML as text (`<h:Token xmlns:h="urn:x">abc</h:Token>`), or an object the soap
+ * library turns into XML without a namespace (`{ Token: 'abc' }`).
+ */
+export type LegacySoapHeader = string | Readonly<Record<string, unknown>>;
+
+/**
+ * The options of a SOAP connection as its config carries them: the WSDL, the address of the
+ * service and the credentials. Headers and SOAP headers only the options give
+ * (`LegacySoapOptions`).
+ */
+export interface LegacySoapConf extends LegacyOptions {
+  /** The WSDL: an `http(s)` URL (`https://host/service?wsdl`) or the path of a local file. */
+  readonly wsdlUrl: string;
+  /** The address of the service, instead of the WSDL's (a test or a production address). */
+  readonly endpoint?: string | undefined;
+  /** `none` (the default), `basic` (HTTP Basic) or `ws-security` (a UsernameToken). */
+  readonly security?: LegacySoapSecurity | undefined;
+  /** The user of `basic` and `ws-security`. */
+  readonly user?: string | undefined;
+  /** The password of `basic` and `ws-security`. */
+  readonly password?: string | undefined;
+  /** How `ws-security` sends the password: `text` (the default) or `digest`. */
+  readonly passwordType?: LegacySoapPasswordType | undefined;
+}
+
+/** The options of a SOAP connection: those of the config, and what only code can give. */
+export interface LegacySoapOptions extends LegacySoapConf {
+  /** HTTP headers of every request: the WSDL, the calls and the health check. */
+  readonly headers?: Readonly<Record<string, string>> | undefined;
+  /** SOAP headers of every call; a call adds its own after them. */
+  readonly soapHeaders?: readonly LegacySoapHeader[] | undefined;
+}
+
+/**
+ * The config of a SOAP connection, `LEGACY_SOAP_*`, read only when a connection uses it
+ * (`.configure(LEGACY_SOAP_CONFIG)`). The soap library reads no environment variable of its own,
+ * so there are no aliases.
+ */
+@Config(LEGACY_SOAP_CONFIG, { prefix: 'LEGACY_SOAP', onDemand: true })
+export class LegacySoapConfig implements LegacySoapConf {
+  /** `LEGACY_SOAP_WSDL_URL`: the WSDL, an `http(s)` URL or the path of a local file. */
+  @Field('text') wsdlUrl!: string;
+  /** `LEGACY_SOAP_ENDPOINT`: the address of the service, instead of the WSDL's. */
+  @Field('text | undefined') endpoint: string | undefined;
+  /** `LEGACY_SOAP_SECURITY`: `none`, `basic` or `ws-security`. */
+  @Field('leyyo.legacy.soap.LegacySoapSecurity') security: LegacySoapSecurity = 'none';
+  /** `LEGACY_SOAP_USER`: the user of `basic` and `ws-security`. */
+  @Field('text | undefined') user: string | undefined;
+  /** `LEGACY_SOAP_PASSWORD`: the password of `basic` and `ws-security`. */
+  @Field('text | undefined') @Secret() password: string | undefined;
+  /** `LEGACY_SOAP_PASSWORD_TYPE`: how `ws-security` sends the password, `text` or `digest`. */
+  @Field('leyyo.legacy.soap.LegacySoapPasswordType') passwordType: LegacySoapPasswordType = 'text';
+  /** `LEGACY_SOAP_CONNECT_TIMEOUT_MS`: how long loading the WSDL and the health check may take. */
+  @Field('integer | undefined') connectTimeoutMs: number | undefined;
+  /** `LEGACY_SOAP_TIMEOUT_MS`: how long one call may take. */
+  @Field('integer | undefined') timeoutMs: number | undefined;
+}

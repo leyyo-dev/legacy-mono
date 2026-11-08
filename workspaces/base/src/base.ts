@@ -1,0 +1,273 @@
+import { BaseError, DeveloperError, sourceSettings, type SourceSettings } from '@leyyo/core';
+import {
+  LegacyConflictError,
+  LegacyNotFoundError,
+  LegacySystemError,
+  LegacyUnavailableError,
+  type LegacyErrorClass,
+} from './errors.ts';
+import { legacyMetrics, type LegacyOperation, type OperationResult } from './metrics.ts';
+
+/** The name of a legacy connection created without one. */
+export const LEGACY_DEFAULT_NAME = 'main';
+
+/** The options every driver shares; a driver's options extend them. */
+export interface LegacyOptions {
+  /** How long connecting may take; the library's default when missing. */
+  readonly connectTimeoutMs?: number | undefined;
+  /** How long one operation may take; no limit of the driver's own when missing. */
+  readonly timeoutMs?: number | undefined;
+}
+
+/**
+ * Where a connection takes its settings from, given by its setup: the options themselves, or the
+ * config section to read them from at bootstrap (`SourceSettings` of `@leyyo/core`).
+ */
+export type LegacySettings<O extends object, C extends object> = SourceSettings<O, C>;
+
+/**
+ * What only the packages of leyyo use of a connection (`nam.1.6`).
+ * @internal
+ */
+export interface LegacyBaseLeyyo<O> {
+  /** The options of the connection, read from its config on the first call (after the load). */
+  options(): O;
+  /** What `.native(...)` gave the driver; `undefined` without it. */
+  readonly library: unknown;
+}
+
+const NAME = /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/;
+
+/**
+ * A named connection to a legacy system: an SSH or SFTP server, an FTP server, a directory, a
+ * SOAP service, a mailbox, a Windows share. Drivers extend it with their own operations, which
+ * they run through `measure` and `getOpenNative`; the base gives every driver the same setup,
+ * lifecycle, health check, metrics and error mapping. The lifecycle opens it at bootstrap and
+ * closes it at shutdown.
+ */
+export abstract class LegacyBase<
+  N = unknown,
+  O extends LegacyOptions = LegacyOptions,
+  C extends object = O,
+> {
+  /** The name of the connection, unique among the legacy connections of the process. */
+  readonly name: string;
+  /** The driver, e.g. `sftp`. */
+  readonly tech: string;
+  private readonly _legacySettings: LegacySettings<O, C>;
+  private readonly _legacyLibrary: unknown;
+  private _legacyResolved: O | undefined;
+  private _legacyLeyyo: LegacyBaseLeyyo<O> | undefined;
+  private _native: N | undefined;
+
+  /**
+   * Takes the driver, the name, where the settings come from and what `.native(...)` gave.
+   * @throws {DeveloperError} `leyyo.legacy.invalid-name`.
+   */
+  protected constructor(
+    tech: string,
+    name: string | undefined,
+    settings: LegacySettings<O, C>,
+    library?: unknown,
+  ) {
+    const given = name ?? LEGACY_DEFAULT_NAME;
+    if (!NAME.test(given)) {
+      throw new DeveloperError(
+        'leyyo.legacy.invalid-name',
+        'A legacy connection name is kebab-case',
+        { name: given },
+      );
+    }
+    this.tech = tech;
+    this.name = given;
+    this._legacySettings = settings;
+    this._legacyLibrary = library;
+  }
+
+  /**
+   * The view of the connection for the packages of leyyo.
+   * @internal
+   */
+  get $leyyo(): LegacyBaseLeyyo<O> {
+    this._legacyLeyyo ??= { options: () => this.resolved(), library: this._legacyLibrary };
+    return this._legacyLeyyo;
+  }
+
+  /**
+   * The client of the driver's library, for what Leyyo does not offer.
+   * @throws {DeveloperError} `leyyo.legacy.not-open` before `connect`.
+   */
+  get native(): N {
+    if (this._native === undefined) {
+      throw new DeveloperError(
+        'leyyo.legacy.not-open',
+        'The native client exists once the connection is open',
+        { connection: this.name },
+      );
+    }
+    return this._native;
+  }
+
+  /** Whether the connection is open. */
+  get isConnected(): boolean {
+    return this._native !== undefined;
+  }
+
+  /**
+   * Opens the connection; the lifecycle calls it at bootstrap, after the config is loaded. Does
+   * nothing when it is open.
+   * @throws {LegacyUnavailableError} and the other error classes, mapped from the library's error.
+   */
+  async connect(): Promise<void> {
+    if (this._native !== undefined) {
+      return;
+    }
+    // A missing or wrong config is the config's error, never one of the legacy system.
+    this.resolved();
+    await this.measure('connect', async () => {
+      try {
+        this._native = await this.open();
+      } catch (e) {
+        throw this.mapError(e, 'connect');
+      }
+    });
+  }
+
+  /**
+   * Closes the connection; the lifecycle calls it at shutdown. Does nothing when it is closed.
+   * @throws {LegacySystemError} and the other error classes, mapped from the library's error.
+   */
+  async close(): Promise<void> {
+    const native = this._native;
+    if (native === undefined) {
+      return;
+    }
+    this._native = undefined;
+    try {
+      await this.shut(native);
+    } catch (e) {
+      throw this.mapError(e, 'close');
+    }
+  }
+
+  /**
+   * The health check: the driver's cheapest call that proves the system answers.
+   * @throws {LegacyUnavailableError} when the connection is not open, and the other error classes,
+   * mapped from the library's error.
+   */
+  async ping(): Promise<void> {
+    await this.measure('ping', async () => {
+      const native = this.getOpenNative('ping');
+      try {
+        await this.check(native);
+      } catch (e) {
+        throw this.mapError(e, 'ping');
+      }
+    });
+  }
+
+  /**
+   * Turns an error of the library into an error class of the package, the original as its cause;
+   * for errors of the native client. An error of the platform comes back as it is.
+   */
+  mapError(e: unknown, op = 'native'): BaseError {
+    if (e instanceof BaseError) {
+      return e;
+    }
+    const cls = this.errorClassOf(e) ?? LegacySystemError;
+    return cls.from(e, { connection: this.name, op });
+  }
+
+  /**
+   * The options, resolved once: those given in code, or the values of the config, read after the
+   * config is loaded. Drivers read them when they open, never in their constructor.
+   * @throws {ConfigLoadError}, {DeveloperError} `leyyo.legacy.wrong-config`.
+   */
+  protected resolved(): O {
+    if (this._legacyResolved === undefined) {
+      const read = sourceSettings.read(this._legacySettings, { area: 'legacy', name: this.name });
+      this._legacyResolved = 'options' in read ? read.options : this.toOptions(read.config);
+    }
+    return this._legacyResolved;
+  }
+
+  /**
+   * The options of a config: the config itself by default, since the config class implements the
+   * options interface (`C` = `O`). A driver whose config differs (`dsr.3.5`) turns it here.
+   */
+  protected toOptions(values: C): O {
+    return values as unknown as O;
+  }
+
+  /** What `.native(...)` gave the driver; `undefined` without it. */
+  protected get library(): unknown {
+    return this._legacyLibrary;
+  }
+
+  /**
+   * The native client of an open connection, for the driver's own operations.
+   * @throws {LegacyUnavailableError} when the connection is not open.
+   */
+  protected getOpenNative(op: string): N {
+    if (this._native === undefined) {
+      throw new LegacyUnavailableError({ connection: this.name, op });
+    }
+    return this._native;
+  }
+
+  /**
+   * Runs one operation of the driver: on the open native client, with the library's errors
+   * mapped and the operation measured for `legacyMetrics`. Every public operation of a driver
+   * goes through it. The labels are the connection and `op`, never a path, a command or a filter.
+   * @throws {LegacyUnavailableError} when the connection is not open, and the other error classes,
+   * mapped from the library's error.
+   */
+  protected run<T>(op: LegacyOperation, work: (native: N) => Promise<T>): Promise<T> {
+    return this.measure(op, async () => {
+      const native = this.getOpenNative(op);
+      try {
+        return await work(native);
+      } catch (e) {
+        throw this.mapError(e, op);
+      }
+    });
+  }
+
+  /**
+   * Measures an operation for `legacyMetrics`: its count by result and its duration. `run` uses
+   * it; a driver calls it directly only for work that does not need the open client.
+   */
+  protected async measure<T>(op: LegacyOperation, work: () => Promise<T>): Promise<T> {
+    const startedAt = performance.now();
+    try {
+      const result = await work();
+      legacyMetrics.measured(this.name, op, 'ok', (performance.now() - startedAt) / 1000);
+      return result;
+    } catch (e) {
+      legacyMetrics.measured(
+        this.name,
+        op,
+        this._resultOf(e),
+        (performance.now() - startedAt) / 1000,
+      );
+      throw e;
+    }
+  }
+
+  /** Creates the client of the library and connects; reads the options. */
+  protected abstract open(): Promise<N>;
+  /** Closes the client of the library. */
+  protected abstract shut(native: N): Promise<void>;
+  /** The cheapest call that proves the system answers, for `ping`. */
+  protected abstract check(native: N): Promise<void>;
+  /** The error class of a library error; `undefined` for `LegacySystemError`. */
+  protected abstract errorClassOf(e: unknown): LegacyErrorClass | undefined;
+
+  /** The result label of a failed operation. */
+  private _resultOf(e: unknown): OperationResult {
+    if (e instanceof LegacyNotFoundError) {
+      return 'not-found';
+    }
+    return e instanceof LegacyConflictError ? 'conflict' : 'error';
+  }
+}

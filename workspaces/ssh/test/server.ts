@@ -1,0 +1,327 @@
+// An in-process SSH server for the tests without Docker: password and public key logins, `exec`
+// through the local `sh`, and the `sftp` subsystem over a temporary folder (its `/`). The SFTP
+// driver's tests use it too.
+import { spawn } from 'node:child_process';
+import { createHash, timingSafeEqual } from 'node:crypto';
+import * as fs from 'node:fs';
+import { mkdtemp, rm } from 'node:fs/promises';
+import type { AddressInfo } from 'node:net';
+import { tmpdir } from 'node:os';
+import * as path from 'node:path';
+import {
+  Server,
+  utils,
+  type AuthContext,
+  type Connection,
+  type FileEntry,
+  type ParsedKey,
+  type SFTPWrapper,
+} from 'ssh2';
+
+const { STATUS_CODE } = utils.sftp;
+
+/** The user and the password the server takes. */
+export const FAKE_USER = 'yelmer';
+export const FAKE_PASSWORD = 'secret';
+
+/** A running fake server. */
+export interface FakeSshServer {
+  readonly port: number;
+  /** The folder that is `/` of its SFTP and the folder its commands run in. */
+  readonly folder: string;
+  /** The SHA-256 fingerprint of its host key, as `ssh-keygen -l` prints it. */
+  readonly fingerprint: string;
+  /** The private key of a user the server takes, its text. */
+  readonly userKey: string;
+  /** How many logins it accepted. */
+  readonly logins: number;
+  /** Closes every connection of its clients, as a dropped network would. */
+  drop(): void;
+  /** Stops the server and removes its folder. */
+  stop(): Promise<void>;
+}
+
+/** Starts a fake server on a free port of localhost. */
+export async function startFakeSshServer(): Promise<FakeSshServer> {
+  const folder = await mkdtemp(path.join(tmpdir(), 'leyyo-ssh-'));
+  const hostKey = utils.generateKeyPairSync('ed25519');
+  const userKey = utils.generateKeyPairSync('ed25519');
+  const userPublic = parse(userKey.public);
+  const hostPublic = parse(hostKey.public).getPublicSSH();
+  const fingerprint = `SHA256:${createHash('sha256').update(hostPublic).digest('base64').replace(/=+$/, '')}`;
+  const clients = new Set<Connection>();
+  let logins = 0;
+  const server = new Server({ hostKeys: [hostKey.private] }, (client) => {
+    clients.add(client);
+    client.on('close', () => clients.delete(client));
+    client.on('error', () => undefined);
+    client.on('authentication', (ctx) => {
+      if (isAccepted(ctx, userPublic)) {
+        logins++;
+        ctx.accept();
+      } else {
+        ctx.reject(['password', 'publickey']);
+      }
+    });
+    client.on('ready', () => {
+      client.on('session', (acceptSession) => {
+        const session = acceptSession();
+        session.on('exec', (accept, _reject, info) => {
+          const channel = accept();
+          const child = spawn('sh', ['-c', info.command], { cwd: folder });
+          channel.pipe(child.stdin);
+          child.stdin.on('error', () => undefined);
+          child.stdout.pipe(channel, { end: false });
+          child.stderr.pipe(channel.stderr, { end: false });
+          channel.on('close', () => child.kill('SIGKILL'));
+          child.on('close', (code, signal) => {
+            if (code === null) {
+              channel.exit(signal?.replace(/^SIG/, '') ?? 'KILL', false, '');
+            } else {
+              channel.exit(code);
+            }
+            channel.end();
+          });
+        });
+        session.on('sftp', (accept) => {
+          serveSftp(accept(), folder);
+        });
+      });
+    });
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const port = (server.address() as AddressInfo).port;
+  return {
+    port,
+    folder,
+    fingerprint,
+    userKey: userKey.private,
+    get logins() {
+      return logins;
+    },
+    drop() {
+      for (const client of clients) {
+        client.end();
+      }
+    },
+    async stop() {
+      for (const client of clients) {
+        client.end();
+      }
+      await new Promise<void>((resolve) =>
+        server.close(() => {
+          resolve();
+        }),
+      );
+      await rm(folder, { recursive: true, force: true });
+    },
+  };
+}
+
+function parse(key: string): ParsedKey {
+  const parsed = utils.parseKey(key);
+  if (parsed instanceof Error) {
+    throw parsed;
+  }
+  return parsed;
+}
+
+function isAccepted(ctx: AuthContext, userPublic: ParsedKey): boolean {
+  if (ctx.username !== FAKE_USER) {
+    return false;
+  }
+  if (ctx.method === 'password') {
+    return ctx.password === FAKE_PASSWORD;
+  }
+  if (ctx.method !== 'publickey') {
+    return false;
+  }
+  const expected = userPublic.getPublicSSH();
+  if (ctx.key.data.length !== expected.length || !timingSafeEqual(ctx.key.data, expected)) {
+    return false;
+  }
+  // Without a signature the client only asks whether the key would do.
+  return (
+    ctx.signature === undefined ||
+    ctx.blob === undefined ||
+    userPublic.verify(ctx.blob, ctx.signature, ctx.hashAlgo)
+  );
+}
+
+/** One open handle of the SFTP server: a file or a folder. */
+type Handle = { readonly fd: number } | { readonly dir: string; isDone: boolean };
+
+/** Serves SFTP over `folder` as `/`, as OpenSSH does: a rename never overwrites. */
+function serveSftp(sftp: SFTPWrapper, folder: string): void {
+  const handles = new Map<number, Handle>();
+  let next = 0;
+  const local = (remote: string): string => path.join(folder, path.posix.resolve('/', remote));
+  const handleOf = (buffer: Buffer): Handle | undefined => handles.get(buffer.readUInt32BE(0));
+  const newHandle = (handle: Handle): Buffer => {
+    const id = next++;
+    handles.set(id, handle);
+    const buffer = Buffer.alloc(4);
+    buffer.writeUInt32BE(id, 0);
+    return buffer;
+  };
+  const fail = (id: number, e: unknown): void => {
+    const code = (e as NodeJS.ErrnoException).code;
+    sftp.status(
+      id,
+      code === 'ENOENT'
+        ? STATUS_CODE.NO_SUCH_FILE
+        : code === 'EACCES' || code === 'EPERM'
+          ? STATUS_CODE.PERMISSION_DENIED
+          : STATUS_CODE.FAILURE,
+    );
+  };
+  const attrsOf = (stats: fs.Stats): FileEntry['attrs'] => ({
+    mode: stats.mode,
+    uid: stats.uid,
+    gid: stats.gid,
+    size: stats.size,
+    atime: Math.floor(stats.atimeMs / 1000),
+    mtime: Math.floor(stats.mtimeMs / 1000),
+  });
+  const attempt = (id: number, work: () => void): void => {
+    try {
+      work();
+    } catch (e) {
+      fail(id, e);
+    }
+  };
+
+  sftp.on('OPEN', (id, filename, flags) => {
+    attempt(id, () => {
+      const mode = utils.sftp.flagsToString(flags) ?? 'r';
+      sftp.handle(id, newHandle({ fd: fs.openSync(local(filename), mode) }));
+    });
+  });
+  sftp.on('READ', (id, handle, offset, length) => {
+    const open = handleOf(handle);
+    if (open === undefined || !('fd' in open)) {
+      sftp.status(id, STATUS_CODE.FAILURE);
+      return;
+    }
+    attempt(id, () => {
+      const buffer = Buffer.alloc(length);
+      const read = fs.readSync(open.fd, buffer, 0, length, offset);
+      if (read === 0) {
+        sftp.status(id, STATUS_CODE.EOF);
+      } else {
+        sftp.data(id, buffer.subarray(0, read));
+      }
+    });
+  });
+  sftp.on('WRITE', (id, handle, offset, data) => {
+    const open = handleOf(handle);
+    if (open === undefined || !('fd' in open)) {
+      sftp.status(id, STATUS_CODE.FAILURE);
+      return;
+    }
+    attempt(id, () => {
+      fs.writeSync(open.fd, data, 0, data.length, offset);
+      sftp.status(id, STATUS_CODE.OK);
+    });
+  });
+  sftp.on('FSTAT', (id, handle) => {
+    const open = handleOf(handle);
+    if (open === undefined || !('fd' in open)) {
+      sftp.status(id, STATUS_CODE.FAILURE);
+      return;
+    }
+    attempt(id, () => {
+      sftp.attrs(id, attrsOf(fs.fstatSync(open.fd)));
+    });
+  });
+  sftp.on('CLOSE', (id, handle) => {
+    const open = handleOf(handle);
+    handles.delete(handle.readUInt32BE(0));
+    attempt(id, () => {
+      if (open !== undefined && 'fd' in open) {
+        fs.closeSync(open.fd);
+      }
+      sftp.status(id, STATUS_CODE.OK);
+    });
+  });
+  sftp.on('OPENDIR', (id, dir) => {
+    attempt(id, () => {
+      if (!fs.statSync(local(dir)).isDirectory()) {
+        sftp.status(id, STATUS_CODE.FAILURE);
+        return;
+      }
+      sftp.handle(id, newHandle({ dir: local(dir), isDone: false }));
+    });
+  });
+  sftp.on('READDIR', (id, handle) => {
+    const open = handleOf(handle);
+    if (open === undefined || !('dir' in open)) {
+      sftp.status(id, STATUS_CODE.FAILURE);
+      return;
+    }
+    if (open.isDone) {
+      sftp.status(id, STATUS_CODE.EOF);
+      return;
+    }
+    open.isDone = true;
+    attempt(id, () => {
+      const names = fs.readdirSync(open.dir).map((name) => ({
+        filename: name,
+        longname: name,
+        attrs: attrsOf(fs.lstatSync(path.join(open.dir, name))),
+      }));
+      sftp.name(id, [
+        { filename: '.', longname: '.', attrs: attrsOf(fs.lstatSync(open.dir)) },
+        ...names,
+      ]);
+    });
+  });
+  sftp.on('LSTAT', (id, file) => {
+    attempt(id, () => {
+      sftp.attrs(id, attrsOf(fs.lstatSync(local(file))));
+    });
+  });
+  sftp.on('STAT', (id, file) => {
+    attempt(id, () => {
+      sftp.attrs(id, attrsOf(fs.statSync(local(file))));
+    });
+  });
+  sftp.on('SETSTAT', (id) => {
+    sftp.status(id, STATUS_CODE.OK);
+  });
+  sftp.on('FSETSTAT', (id) => {
+    sftp.status(id, STATUS_CODE.OK);
+  });
+  sftp.on('REALPATH', (id, file) => {
+    const resolved = path.posix.resolve('/', file);
+    sftp.name(id, [{ filename: resolved, longname: resolved, attrs: {} as FileEntry['attrs'] }]);
+  });
+  sftp.on('MKDIR', (id, dir) => {
+    attempt(id, () => {
+      fs.mkdirSync(local(dir));
+      sftp.status(id, STATUS_CODE.OK);
+    });
+  });
+  sftp.on('RMDIR', (id, dir) => {
+    attempt(id, () => {
+      fs.rmdirSync(local(dir));
+      sftp.status(id, STATUS_CODE.OK);
+    });
+  });
+  sftp.on('REMOVE', (id, file) => {
+    attempt(id, () => {
+      fs.unlinkSync(local(file));
+      sftp.status(id, STATUS_CODE.OK);
+    });
+  });
+  sftp.on('RENAME', (id, from, to) => {
+    attempt(id, () => {
+      if (fs.existsSync(local(to))) {
+        sftp.status(id, STATUS_CODE.FAILURE);
+        return;
+      }
+      fs.renameSync(local(from), local(to));
+      sftp.status(id, STATUS_CODE.OK);
+    });
+  });
+}

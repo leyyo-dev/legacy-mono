@@ -1,0 +1,120 @@
+<!-- prettier-ignore-start -->
+<!-- banner:start -->
+```text
+░██
+░██
+░██ ░███████  ░████████ ░██████  ░███████ ░██    ░██
+░██░██    ░██░██    ░██      ░██░██    ░██░██    ░██
+░██░█████████░██    ░██ ░███████░██       ░██    ░██
+░██░██       ░██   ░███░██   ░██░██    ░██░██   ░███
+░██ ░███████  ░█████░██ ░█████░██░███████  ░█████░██
+                    ░██                          ░██
+              ░███████                     ░███████
+
+    ░████   ░██
+   ░██      ░██
+░████████░████████░████████
+   ░██      ░██   ░██    ░██
+   ░██      ░██   ░██    ░██
+   ░██      ░██   ░███   ░██
+   ░██       ░████░██░█████
+                  ░██
+                  ░██
+```
+<!-- banner:end -->
+<!-- prettier-ignore-end -->
+
+🟩 leyyo
+🟩 legacy
+🟩 ftp
+🟩 ftps
+🟩 file-transfer
+
+🟦 typescript
+
+🟥 x-be-component
+🟥 x-mr-child
+
+# @leyyo/legacy-ftp
+
+The FTP driver of the Leyyo legacy base: the files of a folder on an FTP or FTPS server, on
+[basic-ftp](https://github.com/patrickjuchli/basic-ftp). It implements `LegacyFiles` of
+`@leyyo/legacy`, so code moves between SFTP and FTP.
+
+```ts
+import { LEGACY_FTP_CONFIG, LegacyFtp } from '@leyyo/legacy-ftp';
+
+LegacyFtp.create().configure(LEGACY_FTP_CONFIG).attach(); // LEGACY_FTP_*
+LegacyFtp.create('bank')
+  .configure({ host: 'ftp.bank.example', user, password, security: 'explicit', root: '/out' })
+  .native({ secureOptions: { ca: bankCa } })
+  .attach();
+```
+
+`.configure(...)` takes `host` (required), `port` (`21`; `990` with `security: 'implicit'`),
+`user` (`anonymous` when missing), `password`, `security` (`none`, `explicit` FTPS with
+`AUTH TLS`, or `implicit` FTPS), `root`, `connectTimeoutMs` and `timeoutMs` (how long the server
+may stay silent; basic-ftp's 30 s when missing). `.native(...)` takes basic-ftp's TLS options
+(`secureOptions`: a CA, `rejectUnauthorized`, a client certificate; used only with FTPS) and its
+client options (`allowSeparateTransferHost`, `maxListingBytes`). The options win over it.
+
+- **Paths** are POSIX paths relative to `root` (`reports/2026/a.csv`), never with `..` (a
+  `DeveloperError`, `leyyo.legacy.ftp.invalid-path`). `root` is absolute (`/data/in`) or relative
+  to the login folder, which is the root when it is missing; it must exist, the driver checks it
+  when it opens and never creates it.
+- **Passive only**: basic-ftp has no active mode, so every transfer opens a data connection to the
+  server (`PASV`/`EPSV`). The server's passive ports must be reachable.
+- **One control connection** per `LegacyFtp`: FTP runs one command at a time, so the operations of
+  a connection run one after another, in the order they were called. A dropped control connection
+  is opened again by the next operation; the operation that saw the drop fails.
+- `native` is basic-ftp's `Client`; it bypasses that queue, so don't use it while operations run.
+
+## Operations
+
+| Call                                  | What it does                                                                                                                                                                                                                                                                    |
+| ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `list(path = '')`                     | the entries of a folder, by name, without `.` and `..`; a missing folder is `LegacyNotFoundError`                                                                                                                                                                               |
+| `stat(path)`                          | the entry of a path or `undefined`: a file by `SIZE` and `MDTM`, anything else from its folder's listing                                                                                                                                                                        |
+| `exists(path)`                        | whether a path exists                                                                                                                                                                                                                                                           |
+| `read(path)`                          | the content of a file as bytes                                                                                                                                                                                                                                                  |
+| `readStream(path)`                    | the content as a stream; the connection waits until it is read or destroyed (destroying it early reconnects the next operation)                                                                                                                                                 |
+| `write(path, body, { canOverwrite })` | uploads text, bytes or a stream into `.{name}.{random}.part` next to the file and renames it into place (`RNFR`/`RNTO`; vsftpd replaces an existing file, a server that refuses gets it removed first). `canOverwrite: false` checks first: a `LegacyConflictError`, not atomic |
+| `rename(from, to)`                    | renames a file or folder; a missing source or target folder is `LegacyNotFoundError`                                                                                                                                                                                            |
+| `remove(path)`                        | removes a file; nothing for a missing one, `LegacyConflictError` for a folder                                                                                                                                                                                                   |
+| `mkdir(path)`                         | creates a folder with its parents; nothing for an existing one, `LegacyConflictError` for a file in the way                                                                                                                                                                     |
+| `rmdir(path)`                         | removes an empty folder; nothing for a missing one, `LegacyConflictError` when it is not empty                                                                                                                                                                                  |
+
+## Errors
+
+The FTP reply codes give the error class: 530 and 532 `LegacyAuthenticationError`; 550
+`LegacyNotFoundError` (the driver tells a conflict on `mkdir`, `rename`, `remove` and `rmdir` by
+looking); 421, 425, 426, a refused or dropped socket and a timeout `LegacyUnavailableError`; 452
+and 552 `LegacyQuotaError`; 501, 502, 504 and 553 `LegacyRequestError`; anything else (a TLS
+certificate the client does not trust, too) `LegacySystemError`.
+
+## Environment variables
+
+| Key                             | Type                           | Default      | Secret |
+| ------------------------------- | ------------------------------ | ------------ | ------ |
+| `LEGACY_FTP_HOST`               | text                           | (required)   |        |
+| `LEGACY_FTP_PORT`               | integer \| undefined           | 21 / 990     |        |
+| `LEGACY_FTP_USER`               | text \| undefined              | `anonymous`  |        |
+| `LEGACY_FTP_PASSWORD`           | text \| undefined              |              | secret |
+| `LEGACY_FTP_SECURITY`           | `none`, `explicit`, `implicit` | `none`       |        |
+| `LEGACY_FTP_ROOT`               | text \| undefined              | login folder |        |
+| `LEGACY_FTP_CONNECT_TIMEOUT_MS` | integer \| undefined           |              |        |
+| `LEGACY_FTP_TIMEOUT_MS`         | integer \| undefined           | 30000        |        |
+
+Read only when a connection is configured with `LEGACY_FTP_CONFIG` (on demand); a connection
+named other than `main` reads the same keys with its name after the prefix
+(`LEGACY_FTP_BANK_HOST`). basic-ftp reads no environment variable, so there are no aliases.
+
+## Literals
+
+`LegacyFtpSecurity` (`leyyo.legacy.ftp.LegacyFtpSecurity`): `none`, `explicit`, `implicit`.
+
+## Tests
+
+The server suite runs when `LEGACY_FTP_HOST` is set (the local container `my-ftp`:
+`127.0.0.1`, port 2121, user `yelmer`, `LEGACY_FTP_ROOT=leyyo`) and is skipped otherwise; it works
+in a folder of its own below the root.

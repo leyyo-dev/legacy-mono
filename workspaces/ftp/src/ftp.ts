@@ -1,0 +1,598 @@
+import { randomUUID } from 'node:crypto';
+import { PassThrough, Readable, Writable } from 'node:stream';
+import { DeveloperError, logger } from '@leyyo/core';
+import {
+  LegacyAuthenticationError,
+  LegacyBase,
+  LegacyConflictError,
+  LegacyNotFoundError,
+  LegacyQuotaError,
+  LegacyRequestError,
+  LegacySetup,
+  LegacyUnavailableError,
+  type LegacyErrorClass,
+  type LegacyFileBody,
+  type LegacyFileEntry,
+  type LegacyFileType,
+  type LegacyFiles,
+  type LegacySettings,
+  type LegacyWriteOptions,
+} from '@leyyo/legacy';
+import {
+  Client,
+  FileType,
+  FTPError,
+  type AccessOptions,
+  type ClientOptions,
+  type FileInfo,
+} from 'basic-ftp';
+import { LegacyFtpConfig, type LegacyFtpOptions } from './config/ftp.config.ts';
+
+/**
+ * The library's own options of `.native(...)`: the TLS options of FTPS (`secureOptions`: a CA,
+ * `rejectUnauthorized`, a client certificate), used only with `security` `explicit` or
+ * `implicit`, and basic-ftp's client options. The host, the port, the credentials and the TLS
+ * mode are the options'.
+ */
+export type LegacyFtpNative = Pick<AccessOptions, 'secureOptions'> & Partial<ClientOptions>;
+
+/** The setup of `LegacyFtp`: `.configure(...)`, `.native(...)` with basic-ftp's options, `.attach()`. */
+export class LegacyFtpSetup extends LegacySetup<
+  LegacyFtp,
+  LegacyFtpOptions,
+  LegacyFtpOptions,
+  LegacyFtpNative
+> {}
+
+const log = logger.named('leyyo.legacy.ftp');
+
+/** The error classes of the FTP reply codes. */
+const CODES: Readonly<Partial<Record<number, LegacyErrorClass>>> = {
+  421: LegacyUnavailableError, // service not available, closing the control connection
+  425: LegacyUnavailableError, // cannot open the data connection
+  426: LegacyUnavailableError, // connection closed, transfer aborted
+  452: LegacyQuotaError, // insufficient storage
+  501: LegacyRequestError, // syntax error in the arguments
+  502: LegacyRequestError, // command not implemented
+  504: LegacyRequestError, // command not implemented for that parameter
+  530: LegacyAuthenticationError, // not logged in
+  532: LegacyAuthenticationError, // an account is needed for storing files
+  550: LegacyNotFoundError, // file unavailable: not found (or no access)
+  552: LegacyQuotaError, // exceeded storage allocation
+  553: LegacyRequestError, // file name not allowed
+};
+
+/** The codes of Node's socket errors that mean the server cannot be reached. */
+const NET_CODES = new Set([
+  'ECONNREFUSED',
+  'ECONNRESET',
+  'ECONNABORTED',
+  'ETIMEDOUT',
+  'EHOSTUNREACH',
+  'ENETUNREACH',
+  'ENOTFOUND',
+  'EAI_AGAIN',
+  'EPIPE',
+]);
+
+/** basic-ftp's own errors of a lost or timed out connection; they carry no code. */
+const DROPPED =
+  /^(Timeout \(|Server closed connection unexpectedly|Client is closed|User closed client|Socket closed due to)/;
+
+/** The file types of basic-ftp's listings. */
+const TYPES: Readonly<Record<FileType, LegacyFileType>> = {
+  [FileType.Unknown]: 'other',
+  [FileType.File]: 'file',
+  [FileType.Directory]: 'directory',
+  [FileType.SymbolicLink]: 'symlink',
+};
+
+/** The entry of the root of a connection. */
+const ROOT_ENTRY: LegacyFileEntry = { name: '', path: '', type: 'directory', size: 0 };
+
+/**
+ * The files of an FTP or FTPS server on basic-ftp: `LegacyFtp.create().configure(LEGACY_FTP_CONFIG)
+ * .attach()` reads `LEGACY_FTP_*`, `.configure({ host, user, password, root })` takes the options.
+ *
+ * One control connection per connection; its operations run one after another, in the order they
+ * were called (FTP does one command at a time). A dropped connection is opened again by the next
+ * operation; the operation that saw the drop fails with `LegacyUnavailableError`. Transfers are
+ * always passive. `write` uploads into a temporary name next to the file and renames it into
+ * place. A stream of `readStream` holds the connection until it is read to its end or destroyed.
+ */
+export class LegacyFtp extends LegacyBase<Client, LegacyFtpOptions> implements LegacyFiles {
+  private readonly _library: LegacyFtpNative;
+  private _queue: Promise<unknown> = Promise.resolve();
+  private _root = '/';
+
+  /** The setup of an FTP connection. */
+  static create(name?: string): LegacyFtpSetup {
+    return new LegacyFtpSetup(
+      name,
+      (settings, n, library) => new LegacyFtp(n, settings, library),
+      LegacyFtpConfig,
+    );
+  }
+
+  protected constructor(
+    name: string,
+    settings: LegacySettings<LegacyFtpOptions, LegacyFtpOptions>,
+    library: LegacyFtpNative | undefined,
+  ) {
+    super('ftp', name, settings, library);
+    this._library = library ?? {};
+  }
+
+  /**
+   * The entries of a folder (`''` for the root), in name order, without `.` and `..`.
+   * @throws {LegacyNotFoundError} when the folder does not exist, and the other error classes.
+   */
+  list(path = ''): Promise<LegacyFileEntry[]> {
+    const rel = this._relative(path, true);
+    return this._op('list', async (client) => {
+      await client.cd(this._absolute(rel));
+      const infos = await client.list();
+      return infos
+        .filter((i) => i.name !== '.' && i.name !== '..')
+        .map((i) => this._entry(rel, i))
+        .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+    });
+  }
+
+  /**
+   * The entry of a path, or `undefined` when it does not exist. A file is found with `SIZE` and
+   * `MDTM`, anything else from the listing of its folder.
+   */
+  stat(path: string): Promise<LegacyFileEntry | undefined> {
+    const rel = this._relative(path, true);
+    return this._op('stat', (client) => this._stat(client, rel));
+  }
+
+  /** Whether a path exists. */
+  exists(path: string): Promise<boolean> {
+    const rel = this._relative(path, true);
+    return this._op('exists', async (client) => (await this._stat(client, rel)) !== undefined);
+  }
+
+  /**
+   * The content of a file.
+   * @throws {LegacyNotFoundError} when the file does not exist, and the other error classes.
+   */
+  read(path: string): Promise<Uint8Array> {
+    const rel = this._relative(path, false);
+    return this._op('read', async (client) => {
+      const chunks: Buffer[] = [];
+      const sink = new Writable({
+        write(chunk: Buffer, _encoding, callback): void {
+          chunks.push(chunk);
+          callback();
+        },
+      });
+      await client.downloadTo(sink, this._absolute(rel));
+      return Buffer.concat(chunks);
+    });
+  }
+
+  /**
+   * The content of a file as a stream. The connection runs no other operation until the stream is
+   * read to its end or destroyed; destroying it early closes the control connection, which the
+   * next operation opens again.
+   * @throws {LegacyNotFoundError} when the file does not exist, and the other error classes; an
+   * error after the start destroys the stream with the mapped error.
+   */
+  readStream(path: string): Promise<Readable> {
+    const rel = this._relative(path, false);
+    return this.run(
+      'read-stream',
+      (client) =>
+        new Promise<Readable>((resolve, reject) => {
+          this._serial(async () => {
+            await this._ready(client, 'read-stream');
+            const absolute = this._absolute(rel);
+            // A missing file fails here, before the stream is given out.
+            await this._size(client, absolute);
+            const stream = new PassThrough();
+            resolve(stream);
+            try {
+              await client.downloadTo(stream, absolute);
+            } catch (e) {
+              client.close();
+              stream.destroy(this.mapError(e, 'read-stream'));
+            }
+          }).catch(reject);
+        }),
+    );
+  }
+
+  /**
+   * Writes a file: uploads it into a temporary name in its folder (`.{name}.{random}.part`) and
+   * renames it into place, so readers never see half a file. A server that refuses to rename onto
+   * an existing file gets the old file removed first. With `canOverwrite: false` an existing file
+   * is a `LegacyConflictError`; the check runs before the upload, so it is not atomic.
+   * @throws {LegacyConflictError}, {LegacyNotFoundError} when the folder does not exist, and the
+   * other error classes.
+   */
+  write(path: string, body: LegacyFileBody, options: LegacyWriteOptions = {}): Promise<void> {
+    const rel = this._relative(path, false);
+    const canOverwrite = options.canOverwrite ?? true;
+    return this._op('write', async (client) => {
+      if (!canOverwrite && (await this._stat(client, rel)) !== undefined) {
+        throw new LegacyConflictError({ connection: this.name, op: 'write' });
+      }
+      const slash = rel.lastIndexOf('/');
+      const temp = `${rel.slice(0, slash + 1)}.${rel.slice(slash + 1)}.${randomUUID().slice(0, 8)}.part`;
+      try {
+        await client.uploadFrom(this._readable(body), this._absolute(temp));
+        await this._replace(client, temp, rel, canOverwrite);
+      } catch (e) {
+        if (client.closed) {
+          throw e;
+        }
+        await client.remove(this._absolute(temp), true).catch(() => undefined);
+        // vsftpd refuses a file in a missing folder with 553.
+        if (
+          this._isCode(e, 550, 553) &&
+          (await this._stat(client, this._parentOf(rel))) === undefined
+        ) {
+          throw LegacyNotFoundError.from(e, { connection: this.name, op: 'write' });
+        }
+        throw e;
+      }
+    });
+  }
+
+  /**
+   * Renames a file or a folder (`RNFR` / `RNTO`); whether an existing target is replaced is the
+   * server's choice (vsftpd replaces a file).
+   * @throws {LegacyNotFoundError} when the source or the target's folder does not exist,
+   * {LegacyConflictError} when the server refuses the target, and the other error classes.
+   */
+  rename(from: string, to: string): Promise<void> {
+    const source = this._relative(from, false);
+    const target = this._relative(to, false);
+    return this._op('rename', async (client) => {
+      try {
+        await client.rename(this._absolute(source), this._absolute(target));
+      } catch (e) {
+        if (!this._isCode(e, 550, 553)) {
+          throw e;
+        }
+        const isMissing =
+          (await this._stat(client, source)) === undefined ||
+          (await this._stat(client, this._parentOf(target))) === undefined;
+        const cls = isMissing ? LegacyNotFoundError : LegacyConflictError;
+        throw cls.from(e, { connection: this.name, op: 'rename' });
+      }
+    });
+  }
+
+  /**
+   * Removes a file; nothing for a missing one.
+   * @throws {LegacyConflictError} for a folder, and the other error classes.
+   */
+  remove(path: string): Promise<void> {
+    const rel = this._relative(path, false);
+    return this._op('remove', async (client) => {
+      try {
+        await client.remove(this._absolute(rel));
+      } catch (e) {
+        if (!this._isCode(e, 550)) {
+          throw e;
+        }
+        const entry = await this._stat(client, rel);
+        if (entry === undefined) {
+          return;
+        }
+        throw entry.type === 'directory'
+          ? LegacyConflictError.from(e, { connection: this.name, op: 'remove' })
+          : e;
+      }
+    });
+  }
+
+  /**
+   * Creates a folder with its missing parents; nothing for an existing one.
+   * @throws {LegacyConflictError} when a file stands in the way, and the other error classes.
+   */
+  mkdir(path: string): Promise<void> {
+    const rel = this._relative(path, true);
+    return this._op('mkdir', async (client) => {
+      const parts = rel === '' ? [] : rel.split('/');
+      for (let index = 1; index <= parts.length; index++) {
+        const sub = parts.slice(0, index).join('/');
+        try {
+          await client.send(`MKD ${this._absolute(sub)}`);
+        } catch (e) {
+          if (!this._isCode(e, 550, 521)) {
+            throw e;
+          }
+          const entry = await this._stat(client, sub);
+          if (entry?.type === 'directory') {
+            continue;
+          }
+          throw entry === undefined
+            ? e
+            : LegacyConflictError.from(e, { connection: this.name, op: 'mkdir' });
+        }
+      }
+    });
+  }
+
+  /**
+   * Removes an empty folder; nothing for a missing one.
+   * @throws {LegacyConflictError} when the folder is not empty or is a file, and the other error
+   * classes.
+   */
+  rmdir(path: string): Promise<void> {
+    const rel = this._relative(path, false);
+    return this._op('rmdir', async (client) => {
+      try {
+        await client.send(`RMD ${this._absolute(rel)}`);
+      } catch (e) {
+        if (!this._isCode(e, 550)) {
+          throw e;
+        }
+        if ((await this._stat(client, rel)) === undefined) {
+          return;
+        }
+        throw LegacyConflictError.from(e, { connection: this.name, op: 'rmdir' });
+      }
+    });
+  }
+
+  /**
+   * Creates the client, logs in and checks the root; the options win over `.native(...)`.
+   * @throws {LegacyNotFoundError} when the root does not exist, and the other error classes.
+   */
+  protected async open(): Promise<Client> {
+    const { timeoutMs, security } = this.resolved();
+    const { secureOptions, ...clientOptions } = this._library;
+    if (secureOptions !== undefined && (security ?? 'none') === 'none') {
+      log.warn('secureOptions of .native(...) are not used without security', {
+        connection: this.name,
+      });
+    }
+    const client = new Client(timeoutMs, clientOptions);
+    try {
+      await this._login(client);
+    } catch (e) {
+      client.close();
+      throw e;
+    }
+    return client;
+  }
+
+  protected shut(native: Client): Promise<void> {
+    native.close();
+    return Promise.resolve();
+  }
+
+  protected check(native: Client): Promise<void> {
+    return this._serial(async () => {
+      await this._ready(native, 'ping');
+      await native.send('NOOP');
+    });
+  }
+
+  protected errorClassOf(e: unknown): LegacyErrorClass | undefined {
+    if (e instanceof FTPError) {
+      return CODES[e.code];
+    }
+    const code = (e as { code?: unknown } | null)?.code;
+    if (typeof code === 'string' && NET_CODES.has(code)) {
+      return LegacyUnavailableError;
+    }
+    return e instanceof Error && DROPPED.test(e.message) ? LegacyUnavailableError : undefined;
+  }
+
+  /**
+   * Connects the client (again, after a drop), logs in and finds the absolute path of the root.
+   * `connectTimeoutMs` limits the connect and the login.
+   */
+  private async _login(client: Client): Promise<void> {
+    const { host, port, user, password, security, root, connectTimeoutMs } = this.resolved();
+    const mode = security ?? 'none';
+    const access = client.access({
+      host,
+      port: port ?? (mode === 'implicit' ? 990 : 21),
+      ...(user === undefined ? {} : { user }),
+      ...(password === undefined ? {} : { password }),
+      secure: mode === 'explicit' ? true : mode === 'implicit' ? 'implicit' : false,
+      ...(mode === 'none' || this._library.secureOptions === undefined
+        ? {}
+        : { secureOptions: this._library.secureOptions }),
+    });
+    await this._within(client, access, connectTimeoutMs);
+    if (root !== undefined && root !== '') {
+      await client.cd(root);
+    }
+    this._root = await client.pwd();
+  }
+
+  /** Waits for the login, closing the client when it takes longer than `ms`. */
+  private async _within(client: Client, work: Promise<unknown>, ms: number | undefined) {
+    if (ms === undefined) {
+      await work;
+      return;
+    }
+    let timer: NodeJS.Timeout | undefined;
+    const timeout = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => {
+        client.close();
+        reject(new LegacyUnavailableError({ connection: this.name, op: 'connect' }));
+      }, ms);
+    });
+    try {
+      await Promise.race([work, timeout]);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  /** Runs one operation: measured and mapped by `run`, after the operations called before it. */
+  private _op<T>(op: string, work: (client: Client) => Promise<T>): Promise<T> {
+    return this.run(op, (client) =>
+      this._serial(async () => {
+        await this._ready(client, op);
+        return work(client);
+      }),
+    );
+  }
+
+  /** Runs the work after everything queued before it, whatever their result. */
+  private _serial<T>(work: () => Promise<T>): Promise<T> {
+    const result = this._queue.then(work);
+    this._queue = result.then(
+      () => undefined,
+      () => undefined,
+    );
+    return result;
+  }
+
+  /**
+   * Makes sure the client can run a command: the connection is still open (it may have been
+   * closed while the operation waited) and the control connection is up, reconnecting after a drop.
+   */
+  private async _ready(client: Client, op: string): Promise<void> {
+    if (!this.isConnected) {
+      throw new LegacyUnavailableError({ connection: this.name, op });
+    }
+    if (client.closed) {
+      await this._login(client);
+    }
+  }
+
+  /** The entry of a relative path, or `undefined`. */
+  private async _stat(client: Client, rel: string): Promise<LegacyFileEntry | undefined> {
+    if (rel === '') {
+      return ROOT_ENTRY;
+    }
+    const absolute = this._absolute(rel);
+    const slash = rel.lastIndexOf('/');
+    const name = rel.slice(slash + 1);
+    const size = await this._size(client, absolute).then(
+      (value) => value,
+      (e: unknown) => {
+        if (this._isCode(e, 550, 500, 502, 504)) {
+          return undefined;
+        }
+        throw e;
+      },
+    );
+    if (size !== undefined) {
+      const modifiedAt = await client.lastMod(absolute).catch((e: unknown) => {
+        if (e instanceof FTPError) {
+          return undefined;
+        }
+        throw e;
+      });
+      return { name, path: rel, type: 'file', size, modifiedAt };
+    }
+    // Not a file (or no SIZE): a folder, a link or nothing; its folder's listing tells.
+    const parent = this._parentOf(rel);
+    try {
+      await client.cd(this._absolute(parent));
+    } catch (e) {
+      if (this._isCode(e, 550)) {
+        return undefined;
+      }
+      throw e;
+    }
+    const info = (await client.list()).find((i) => i.name === name);
+    return info === undefined ? undefined : this._entry(parent, info);
+  }
+
+  /** The size of a file (`SIZE`); a server without `SIZE` fails with 500, 502 or 504. */
+  private async _size(client: Client, absolute: string): Promise<number | undefined> {
+    try {
+      return await client.size(absolute);
+    } catch (e) {
+      if (this._isCode(e, 500, 502, 504)) {
+        return undefined;
+      }
+      throw e;
+    }
+  }
+
+  /** Renames the uploaded temporary file onto its name. */
+  private async _replace(
+    client: Client,
+    temp: string,
+    rel: string,
+    canOverwrite: boolean,
+  ): Promise<void> {
+    try {
+      await client.rename(this._absolute(temp), this._absolute(rel));
+    } catch (e) {
+      // Some servers (IIS) refuse RNTO onto an existing file.
+      if (!canOverwrite || !this._isCode(e, 550, 553)) {
+        throw e;
+      }
+      const entry = await this._stat(client, rel);
+      if (entry?.type !== 'file') {
+        throw e;
+      }
+      await client.remove(this._absolute(rel));
+      await client.rename(this._absolute(temp), this._absolute(rel));
+    }
+  }
+
+  /** The entry of an item of the listing of the folder `parent`. */
+  private _entry(parent: string, info: FileInfo): LegacyFileEntry {
+    const type = TYPES[info.type];
+    return {
+      name: info.name,
+      path: parent === '' ? info.name : `${parent}/${info.name}`,
+      type,
+      size: type === 'directory' ? 0 : info.size,
+      modifiedAt: info.modifiedAt,
+    };
+  }
+
+  /** The body as a stream for the upload. */
+  private _readable(body: LegacyFileBody): Readable {
+    if (typeof body === 'string') {
+      return Readable.from([Buffer.from(body, 'utf8')]);
+    }
+    if (body instanceof Uint8Array) {
+      return Readable.from([Buffer.from(body.buffer, body.byteOffset, body.byteLength)]);
+    }
+    return body;
+  }
+
+  /**
+   * A path relative to the root, normalized: no empty or `.` segments.
+   * @throws {DeveloperError} `leyyo.legacy.ftp.invalid-path` for `..`, or for the root where an
+   * item is needed.
+   */
+  private _relative(path: string, canBeRoot: boolean): string {
+    const parts = path.split('/').filter((i) => i !== '' && i !== '.');
+    if (parts.includes('..') || (!canBeRoot && parts.length === 0)) {
+      throw new DeveloperError(
+        'leyyo.legacy.ftp.invalid-path',
+        'A path of a legacy file connection names an item below its root, without ..',
+        { connection: this.name },
+      );
+    }
+    return parts.join('/');
+  }
+
+  /** The absolute path on the server of a path relative to the root. */
+  private _absolute(rel: string): string {
+    if (rel === '') {
+      return this._root;
+    }
+    return this._root.endsWith('/') ? `${this._root}${rel}` : `${this._root}/${rel}`;
+  }
+
+  /** The folder of a relative path; `''` for the root. */
+  private _parentOf(rel: string): string {
+    const slash = rel.lastIndexOf('/');
+    return slash < 0 ? '' : rel.slice(0, slash);
+  }
+
+  /** Whether an error is an FTP reply with one of the codes. */
+  private _isCode(e: unknown, ...codes: number[]): boolean {
+    return e instanceof FTPError && codes.includes(e.code);
+  }
+}

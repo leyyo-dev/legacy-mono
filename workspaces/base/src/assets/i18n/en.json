@@ -1,0 +1,17 @@
+{
+  "leyyo.legacy.error": {
+    "LegacyUnavailableError": "Legacy system {{connection}} is unavailable ({{op}})",
+    "LegacyAuthenticationError": "Legacy system {{connection}} refused the credentials ({{op}})",
+    "LegacyNotFoundError": "Legacy system {{connection}} has no such item ({{op}})",
+    "LegacyConflictError": "Legacy system {{connection}} refused the operation: the item exists or is in use ({{op}})",
+    "LegacyQuotaError": "Legacy system {{connection}} refused the operation: a limit was reached ({{op}})",
+    "LegacyRequestError": "Legacy system {{connection}} refused the request ({{op}})",
+    "LegacySystemError": "Legacy system {{connection}} failed ({{op}})"
+  },
+  "leyyo.legacy.LegacyFileType": {
+    "file": "File",
+    "directory": "Folder",
+    "symlink": "Symbolic link",
+    "other": "Other"
+  }
+}

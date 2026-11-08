@@ -1,0 +1,11 @@
+{
+  "leyyo.legacy.soap.LegacySoapSecurity": {
+    "none": "None",
+    "basic": "HTTP Basic",
+    "ws-security": "WS-Security UsernameToken"
+  },
+  "leyyo.legacy.soap.LegacySoapPasswordType": {
+    "text": "Plain text",
+    "digest": "Digest"
+  }
+}

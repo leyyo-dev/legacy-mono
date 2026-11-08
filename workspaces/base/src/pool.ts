@@ -1,0 +1,122 @@
+import { DeveloperError } from '@leyyo/core';
+import { LEGACY_DEFAULT_NAME, type LegacyBase } from './base.ts';
+
+/**
+ * A class of legacy connections, abstract ones included. Only its prototype and name are needed, so
+ * classes with a protected constructor (every driver) fit too.
+ */
+export interface LegacyBaseClass<D extends LegacyBase> {
+  /** The prototype every connection of the class has. */
+  readonly prototype: D;
+  /** The class name, for messages. */
+  readonly name: string;
+}
+
+/** The legacy connections of the process, by name. */
+export interface LegacyPool {
+  /**
+   * The connection of the name (`main` when none is given).
+   * @throws {DeveloperError} `leyyo.legacy.not-found` when there is none.
+   */
+  get(name?: string): LegacyBase;
+  /**
+   * The connection of the name, typed by its class (`main` when no name is given).
+   * @throws {DeveloperError} `leyyo.legacy.not-found` when there is none, `leyyo.legacy.wrong-class`
+   * when it is of another class.
+   */
+  get<D extends LegacyBase>(cls: LegacyBaseClass<D>, name?: string): D;
+  /** The connection of the name, or `undefined`. */
+  find(name?: string): LegacyBase | undefined;
+  /** Every connection, in the order they were attached. */
+  list(): LegacyBase[];
+  /** Only for tests: forgets every connection and setup without closing them. */
+  $testReset(): void;
+}
+
+/** The pool with the methods the package uses itself; not exported from the package. */
+export class LegacyPoolImpl implements LegacyPool {
+  private readonly _connections = new Map<string, LegacyBase>();
+  private readonly _pending = new Set<object>();
+
+  /** The connection of the name. */
+  get(name?: string): LegacyBase;
+  /** The connection of the name, typed by its class. */
+  get<D extends LegacyBase>(cls: LegacyBaseClass<D>, name?: string): D;
+  get<D extends LegacyBase>(
+    clsOrName?: string | LegacyBaseClass<D>,
+    name?: string,
+  ): LegacyBase | D {
+    const cls = typeof clsOrName === 'string' ? undefined : clsOrName;
+    const given = (typeof clsOrName === 'string' ? clsOrName : name) ?? LEGACY_DEFAULT_NAME;
+    const found = this._connections.get(given);
+    if (found === undefined) {
+      throw new DeveloperError('leyyo.legacy.not-found', 'No legacy connection of this name', {
+        name: given,
+      });
+    }
+    if (cls !== undefined && !Object.prototype.isPrototypeOf.call(cls.prototype, found)) {
+      throw new DeveloperError(
+        'leyyo.legacy.wrong-class',
+        'The legacy connection of this name is of another class',
+        { name: given, expected: cls.name, actual: found.constructor.name },
+      );
+    }
+    return found;
+  }
+
+  find(name = LEGACY_DEFAULT_NAME): LegacyBase | undefined {
+    return this._connections.get(name);
+  }
+
+  list(): LegacyBase[] {
+    return [...this._connections.values()];
+  }
+
+  $testReset(): void {
+    this._connections.clear();
+    this._pending.clear();
+  }
+
+  /** Remembers a setup until it is attached. */
+  track(setup: object): void {
+    this._pending.add(setup);
+  }
+
+  /** Forgets a setup that was built outside the pool (`LegacySetup.$leyyo.build()`). */
+  untrack(setup: object): void {
+    this._pending.delete(setup);
+  }
+
+  /**
+   * Adds an attached connection.
+   * @throws {DeveloperError} `leyyo.legacy.duplicate-name`.
+   */
+  add(setup: object, connection: LegacyBase): void {
+    this._pending.delete(setup);
+    if (this._connections.has(connection.name)) {
+      throw new DeveloperError(
+        'leyyo.legacy.duplicate-name',
+        'A legacy connection of this name is already attached',
+        { name: connection.name },
+      );
+    }
+    this._connections.set(connection.name, connection);
+  }
+
+  /**
+   * Stops the start when a setup was created and never attached.
+   * @throws {DeveloperError} `leyyo.legacy.not-attached`.
+   */
+  verify(): void {
+    if (this._pending.size > 0) {
+      throw new DeveloperError(
+        'leyyo.legacy.not-attached',
+        'A legacy setup was created but never attached',
+        { count: this._pending.size },
+      );
+    }
+  }
+}
+
+/** The legacy connections of the process: `legacies.get('reports')`. */
+export const legacies: LegacyPool = new LegacyPoolImpl();

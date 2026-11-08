@@ -1,0 +1,120 @@
+<!-- prettier-ignore-start -->
+<!-- banner:start -->
+```text
+░██
+░██
+░██ ░███████  ░████████ ░██████  ░███████ ░██    ░██
+░██░██    ░██░██    ░██      ░██░██    ░██░██    ░██
+░██░█████████░██    ░██ ░███████░██       ░██    ░██
+░██░██       ░██   ░███░██   ░██░██    ░██░██   ░███
+░██ ░███████  ░█████░██ ░█████░██░███████  ░█████░██
+                    ░██                          ░██
+              ░███████                     ░███████
+
+░██
+
+░██░█████████████  ░██████  ░████████
+░██░██   ░██   ░██      ░██ ░██    ░██
+░██░██   ░██   ░██ ░███████ ░██    ░██
+░██░██   ░██   ░██░██   ░██ ░███   ░██
+░██░██   ░██   ░██ ░█████░██░██░█████
+                            ░██
+                            ░██
+```
+<!-- banner:end -->
+<!-- prettier-ignore-end -->
+
+🟩 leyyo
+🟩 legacy
+🟩 imap
+🟩 mail
+🟩 mailbox
+
+🟦 typescript
+
+🟥 x-be-component
+🟥 x-mr-child
+
+# @leyyo/legacy-imap
+
+The IMAP driver of the Leyyo legacy base: a mailbox (Exchange, Microsoft 365, Gmail, Dovecot, any
+IMAP4rev1 server) on [imapflow](https://imapflow.com). One IMAP connection per instance; after the
+server dropped it, the next operation opens a new one (imapflow cannot connect a client twice), and
+`native` gives the new client from then on. Messages are named by their UID.
+
+```ts
+import { LEGACY_IMAP_CONFIG, LegacyImap } from '@leyyo/legacy-imap';
+
+LegacyImap.create().configure(LEGACY_IMAP_CONFIG).attach(); // LEGACY_IMAP_*
+LegacyImap.create('billing')
+  .configure({ host: 'outlook.office365.com', user: 'billing@example.com', accessToken })
+  .native({ tls: { ca: [corporateCa] } })
+  .attach();
+```
+
+`.configure(...)` takes `host` and `user` (required), `port` (`993` with `secure`, `143` without
+it), `secure` (TLS from the start, the default; with `false` the connection must upgrade with
+STARTTLS before it logs in), `password` or `accessToken` (OAuth2, XOAUTH2; it wins over the
+password), `connectTimeoutMs` and `timeoutMs` (how long the server may stay silent).
+`.native(...)` takes imapflow's options without `host`, `port`, `secure`, `auth`,
+`connectionTimeout` and `socketTimeout`: `tls`, `doSTARTTLS` (`false` allows a cleartext login on
+a local test server), `servername`, `proxy`, IDLE, the limits of a response, and a `logger`
+(imapflow logs nothing without one).
+
+## Operations
+
+| Method                                   | What it does                                                                  |
+| ---------------------------------------- | ----------------------------------------------------------------------------- |
+| `mailboxes()`                            | the mailboxes of the account                                                  |
+| `search(mailbox, query)`                 | the UIDs that match imapflow's search object (`{ seen: false, from, since }`) |
+| `fetch(mailbox, uids, query?)`           | the messages, with `source`, `envelope`, `flags` (and `size`, `headers`, ...) |
+| `download(mailbox, uid, part?)`          | the raw message or one decoded part as a stream                               |
+| `markSeen(mailbox, uids)` / `markUnseen` | adds or removes `\Seen`                                                       |
+| `move(mailbox, uids, target)`            | moves messages; gives their new UIDs when the server tells them               |
+| `delete(mailbox, uids)`                  | deletes messages for good (`\Deleted` and EXPUNGE)                            |
+| `append(mailbox, raw, flags?)`           | adds a raw message; gives its UID when the server tells it                    |
+
+Every operation on a mailbox holds imapflow's lock of the connection, so they run one after the
+other. `download` keeps the lock until its stream ends, fails or is destroyed: always read the
+stream to its end or destroy it.
+
+Errors: a failed login is `LegacyAuthenticationError`, a missing mailbox (`NONEXISTENT`,
+`TRYCREATE`), message or part `LegacyNotFoundError`, `OVERQUOTA` and `LIMIT`
+`LegacyQuotaError`, `ALREADYEXISTS` and `INUSE` `LegacyConflictError`, a `BAD` answer or a
+request imapflow refuses `LegacyRequestError`, a lost, refused or slow connection
+`LegacyUnavailableError`.
+
+<!-- lists:start -->
+
+## Environment variables
+
+| Key                              | Type                 | Default    | Secret | Aliases |
+| -------------------------------- | -------------------- | ---------- | ------ | ------- |
+| `LEGACY_IMAP_HOST`               | text                 | (required) |        |         |
+| `LEGACY_IMAP_PORT`               | integer \| undefined | (optional) |        |         |
+| `LEGACY_IMAP_SECURE`             | boolean \| undefined | (optional) |        |         |
+| `LEGACY_IMAP_USER`               | text                 | (required) |        |         |
+| `LEGACY_IMAP_PASSWORD`           | text \| undefined    | (optional) | secret |         |
+| `LEGACY_IMAP_ACCESS_TOKEN`       | text \| undefined    | (optional) | secret |         |
+| `LEGACY_IMAP_CONNECT_TIMEOUT_MS` | integer \| undefined | (optional) |        |         |
+| `LEGACY_IMAP_TIMEOUT_MS`         | integer \| undefined | (optional) |        |         |
+
+Read only when an instance is configured with the config of the driver (on demand); an instance
+named other than `main` reads the same keys with its name after the prefix
+(`LEGACY_IMAP_BILLING_HOST`).
+
+## Errors
+
+The package defines no error classes; it throws those of `@leyyo/legacy`.
+
+## Developer error codes
+
+| Code                                    | When                                   |
+| --------------------------------------- | -------------------------------------- |
+| `leyyo.legacy.imap.missing-credentials` | neither a password nor an access token |
+
+## Literals
+
+The package defines no literals.
+
+<!-- lists:end -->

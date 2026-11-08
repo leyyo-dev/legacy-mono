@@ -1,0 +1,442 @@
+import { Agent } from 'node:https';
+import { readFileSync } from 'node:fs';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { config, ConfigLoadError, DeveloperError, envSource } from '@leyyo/core';
+import type { BaseError } from '@leyyo/core';
+import {
+  LegacyAuthenticationError,
+  LegacyNotFoundError,
+  LegacyQuotaError,
+  LegacyRequestError,
+  LegacySystemError,
+  LegacyUnavailableError,
+  legacies,
+} from '@leyyo/legacy';
+import { LEGACY_SOAP_CONFIG, LegacySoap } from '@leyyo/legacy-soap';
+import { EchoServer, PASSWORD, USER, WSDL_FILE } from './echo-server.ts';
+
+const BROKEN_WSDL = new URL('fixtures/broken.wsdl', import.meta.url).pathname;
+
+/** The error a promise rejects with, or `undefined`. */
+async function errorOf(promise: Promise<unknown>): Promise<unknown> {
+  return promise.then(
+    () => undefined,
+    (e: unknown) => e,
+  );
+}
+
+/** An error of the soap library carrying a SOAP Fault and the HTTP status of the answer. */
+function faultError(fault: Record<string, unknown>, status = 500): Error {
+  return Object.assign(new Error('fault'), {
+    root: { Envelope: { Body: { Fault: fault } } },
+    response: { status },
+  });
+}
+
+/** The text of an answer of `Echo`. */
+interface EchoResult {
+  readonly text: string;
+}
+
+afterEach(async () => {
+  for (const connection of legacies.list()) {
+    await connection.close();
+  }
+  legacies.$testReset();
+});
+
+describe('[3.1] without a server', () => {
+  it('[3.1.1] basic and ws-security without a user stop connect', async () => {
+    for (const security of ['basic', 'ws-security'] as const) {
+      const db = LegacySoap.create(security).configure({ wsdlUrl: WSDL_FILE, security }).attach();
+      const error = await errorOf(db.connect());
+      expect(error).toBeInstanceOf(DeveloperError);
+      expect((error as DeveloperError).code).toBe('leyyo.legacy.soap.missing-user');
+      expect(db.isConnected).toBe(false);
+    }
+  });
+
+  it('[3.1.2] a missing WSDL file is not found, one that does not parse a system error', async () => {
+    const missing = LegacySoap.create('missing')
+      .configure({ wsdlUrl: '/nowhere/service.wsdl' })
+      .attach();
+    await expect(missing.connect()).rejects.toThrow(LegacyNotFoundError);
+    const broken = LegacySoap.create('broken').configure({ wsdlUrl: BROKEN_WSDL }).attach();
+    const error = await errorOf(broken.connect());
+    expect(error).toBeInstanceOf(LegacySystemError);
+    expect((error as BaseError).params).toMatchObject({ connection: 'broken', op: 'connect' });
+  });
+
+  it('[3.1.3] maps faults by their code, then HTTP statuses, then network errors', () => {
+    const db = LegacySoap.create().configure({ wsdlUrl: WSDL_FILE }).attach();
+    const cases: [Error, unknown][] = [
+      [faultError({ faultcode: 'soap:Client', faultstring: 'bad' }), LegacyRequestError],
+      [faultError({ faultcode: { $value: 'soap:Client.Input' } }), LegacyRequestError],
+      [faultError({ faultcode: 'soap:Server', faultstring: 'down' }), LegacySystemError],
+      [faultError({ faultcode: 'soap:VersionMismatch' }), LegacyRequestError],
+      [faultError({ Code: { Value: 'env:Sender' }, Reason: { Text: 'bad' } }), LegacyRequestError],
+      [faultError({ Code: { Value: 'env:Receiver' }, Reason: { Text: 'x' } }), LegacySystemError],
+      [faultError({ faultcode: 'wsse:InvalidSecurityToken' }), LegacyAuthenticationError],
+      [
+        faultError({ Code: { Value: 'env:Sender', Subcode: { Value: 'AuthenticationFailure' } } }),
+        LegacyAuthenticationError,
+      ],
+      [faultError({ faultcode: 'soap:Server' }, 401), LegacyAuthenticationError],
+      [Object.assign(new Error('x'), { response: { status: 403 } }), LegacyAuthenticationError],
+      [Object.assign(new Error('x'), { response: { status: 404 } }), LegacyNotFoundError],
+      [Object.assign(new Error('x'), { response: { status: 429 } }), LegacyQuotaError],
+      [Object.assign(new Error('x'), { response: { status: 502 } }), LegacyUnavailableError],
+      [Object.assign(new Error('x'), { response: { status: 503 } }), LegacyUnavailableError],
+      [Object.assign(new Error('x'), { response: { status: 504 } }), LegacyUnavailableError],
+      [Object.assign(new Error('x'), { response: { status: 500 } }), LegacySystemError],
+      [Object.assign(new Error('x'), { code: 'ECONNREFUSED' }), LegacyUnavailableError],
+      [Object.assign(new Error('x'), { code: 'ECONNABORTED' }), LegacyUnavailableError],
+      [Object.assign(new Error('x'), { code: 'ETIMEDOUT' }), LegacyUnavailableError],
+      [new Error('Cannot parse response'), LegacySystemError],
+    ];
+    for (const [error, cls] of cases) {
+      expect(db.mapError(error, 'call'), JSON.stringify(error)).toBeInstanceOf(cls);
+    }
+    const mapped = db.mapError(
+      faultError({
+        Code: { Value: 'env:Sender', Subcode: { Value: 'm:Amount' } },
+        Reason: { Text: 'Too big' },
+      }),
+      'call',
+    );
+    expect(mapped.params).toMatchObject({
+      connection: 'main',
+      op: 'call',
+      faultCode: 'env:Sender',
+      faultSubcode: 'm:Amount',
+      faultString: 'Too big',
+      status: 500,
+    });
+  });
+
+  it('[3.1.4] operations before connect is unavailable', () => {
+    const db = LegacySoap.create().configure({ wsdlUrl: WSDL_FILE }).attach();
+    expect(() => db.operations()).toThrow(LegacyUnavailableError);
+  });
+
+  it('[3.1.5] the agent, headers and timeouts reach the WSDL download and the calls alike', async () => {
+    const wsdl = readFileSync(WSDL_FILE, 'utf8');
+    const sent: Record<string, unknown>[] = [];
+    const request = (options: Record<string, unknown>): Promise<unknown> => {
+      sent.push(options);
+      const data =
+        options['method'] === 'GET'
+          ? wsdl
+          : '<soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/"><soap:Body>' +
+            '<EchoResponse xmlns="http://leyyo.test/echo"><text>hi</text></EchoResponse>' +
+            '</soap:Body></soap:Envelope>';
+      return Promise.resolve({ status: 200, headers: {}, data, config: options });
+    };
+    const db = LegacySoap.create()
+      .configure({
+        wsdlUrl: 'https://soap.example/echo?wsdl',
+        endpoint: 'https://soap.example/echo',
+        headers: { 'Api-Key': 'k1' },
+        connectTimeoutMs: 1500,
+        timeoutMs: 2500,
+      })
+      .native({ request: request as never, tls: { key: 'KEY', cert: 'CERT', passphrase: 'p' } })
+      .attach();
+    await db.connect();
+    const answer = await db.call<EchoResult>('Echo', { text: 'hi' });
+    expect(answer.result.text).toBe('hi');
+    expect(sent.map((o) => o['method'])).toEqual(['GET', 'POST']);
+    const [download, call] = sent as [Record<string, unknown>, Record<string, unknown>];
+    expect(download['httpsAgent']).toBeInstanceOf(Agent);
+    expect(call['httpsAgent']).toBe(download['httpsAgent']);
+    expect((download['httpsAgent'] as Agent).options).toMatchObject({ key: 'KEY', cert: 'CERT' });
+    expect(download['timeout']).toBe(1500);
+    expect(call['timeout']).toBe(2500);
+    expect(download['headers']).toMatchObject({ 'Api-Key': 'k1' });
+    expect(call['headers']).toMatchObject({ 'Api-Key': 'k1' });
+  });
+
+  it('[3.1.6] an httpsAgent of .native(...) is used without its tls, and tls wins over it', async () => {
+    const wsdl = readFileSync(WSDL_FILE, 'utf8');
+    const agents: unknown[] = [];
+    const request = (options: Record<string, unknown>): Promise<unknown> => {
+      agents.push(options['httpsAgent']);
+      return Promise.resolve({ status: 200, headers: {}, data: wsdl, config: options });
+    };
+    const agent = new Agent();
+    const db = LegacySoap.create()
+      .configure({ wsdlUrl: 'https://soap.example/echo?wsdl' })
+      .native({ request: request as never, httpsAgent: agent })
+      .attach();
+    await db.connect();
+    expect(agents).toEqual([agent]);
+    const both = LegacySoap.create('both')
+      .configure({ wsdlUrl: 'https://soap.example/echo?wsdl' })
+      .native({ request: request as never, httpsAgent: agent, tls: { cert: 'CERT' } })
+      .attach();
+    await both.connect();
+    expect(agents[1]).toBeInstanceOf(Agent);
+    expect(agents[1]).not.toBe(agent);
+    agent.destroy();
+  });
+});
+
+describe('[3.2] on a SOAP server in the process', () => {
+  let server: EchoServer;
+
+  beforeAll(async () => {
+    server = await EchoServer.start();
+  });
+
+  afterAll(async () => {
+    await server.stop();
+  });
+
+  it('[3.2.1] loads a local WSDL, calls an operation at the endpoint and lists the operations', async () => {
+    const db = LegacySoap.create()
+      .configure({ wsdlUrl: WSDL_FILE, endpoint: `${server.url}/echo` })
+      .attach();
+    await db.connect();
+    expect(legacies.get(LegacySoap)).toBe(db);
+    const answer = await db.call<EchoResult>('Echo', { text: 'merhaba' });
+    expect(answer.result).toEqual({ text: 'merhaba' });
+    expect(answer.rawResponse).toContain('<');
+    expect(answer.rawResponse).toContain('merhaba');
+    expect(db.operations().map((o) => `${o.service}.${o.port}.${o.operation}`)).toEqual([
+      'EchoService.EchoPort.Echo',
+      'EchoService.EchoPort.ClientFault',
+      'EchoService.EchoPort.ServerFault',
+      'EchoService.EchoPort.Secure',
+      'EchoService.EchoPort.Slow',
+    ]);
+    expect(db.operations()[0]?.input).toBeDefined();
+    await db.ping();
+    expect(server.methods.at(-1)).toBe('HEAD');
+  });
+
+  it('[3.2.2] without an endpoint the calls go to the address of the WSDL', async () => {
+    const db = LegacySoap.create().configure({ wsdlUrl: WSDL_FILE }).attach();
+    await db.connect();
+    const error = await errorOf(db.call('Echo', { text: 'x' }));
+    expect(error).toBeInstanceOf(LegacyUnavailableError);
+    expect((error as BaseError).params).toMatchObject({ connection: 'main', op: 'call' });
+    await expect(db.ping()).rejects.toThrow(LegacyUnavailableError);
+  });
+
+  it('[3.2.3] loads the WSDL from the server', async () => {
+    const db = LegacySoap.create()
+      .configure({ wsdlUrl: `${server.url}/echo?wsdl`, endpoint: `${server.url}/echo` })
+      .attach();
+    await db.connect();
+    expect((await db.call<EchoResult>('Echo', { text: 'a' })).result.text).toBe('a');
+  });
+
+  it('[3.2.4] a fault of the client is a request error, one of the server a system error', async () => {
+    const db = LegacySoap.create()
+      .configure({ wsdlUrl: WSDL_FILE, endpoint: `${server.url}/echo` })
+      .attach();
+    await db.connect();
+    const client = await errorOf(db.call('ClientFault', { text: 'x' }));
+    expect(client).toBeInstanceOf(LegacyRequestError);
+    expect((client as BaseError).params).toMatchObject({
+      op: 'call',
+      faultCode: 'soap:Client',
+      faultString: 'The text is wrong',
+    });
+    const system = await errorOf(db.call('ServerFault', { text: 'x' }));
+    expect(system).toBeInstanceOf(LegacySystemError);
+    expect((system as BaseError).params).toMatchObject({
+      faultCode: 'soap:Server',
+      faultString: 'The database is down',
+    });
+  });
+
+  it('[3.2.5] basic sends the credentials with the WSDL and the calls; none is refused', async () => {
+    const db = LegacySoap.create('basic')
+      .configure({
+        wsdlUrl: `${server.url}/secure?wsdl`,
+        endpoint: `${server.url}/secure`,
+        security: 'basic',
+        user: USER,
+        password: PASSWORD,
+      })
+      .attach();
+    await db.connect();
+    expect((await db.call<EchoResult>('Echo', { text: 'b' })).result.text).toBe('b');
+    await db.ping();
+    const refused = LegacySoap.create('refused')
+      .configure({ wsdlUrl: `${server.url}/secure?wsdl`, endpoint: `${server.url}/secure` })
+      .attach();
+    const error = await errorOf(refused.connect());
+    expect(error).toBeInstanceOf(LegacyAuthenticationError);
+    expect((error as BaseError).params).toMatchObject({ op: 'connect', status: 401 });
+    const wrong = LegacySoap.create('wrong')
+      .configure({
+        wsdlUrl: WSDL_FILE,
+        endpoint: `${server.url}/secure`,
+        security: 'basic',
+        user: USER,
+        password: 'nope',
+      })
+      .attach();
+    await wrong.connect();
+    await expect(wrong.call('Echo', { text: 'x' })).rejects.toThrow(LegacyAuthenticationError);
+    await expect(wrong.ping()).rejects.toThrow(LegacyAuthenticationError);
+  });
+
+  it('[3.2.6] ws-security sends a UsernameToken, as text or as a digest', async () => {
+    for (const passwordType of ['text', 'digest'] as const) {
+      const db = LegacySoap.create(`ws-${passwordType}`)
+        .configure({
+          wsdlUrl: WSDL_FILE,
+          endpoint: `${server.url}/echo`,
+          security: 'ws-security',
+          user: USER,
+          password: PASSWORD,
+          passwordType,
+        })
+        .attach();
+      await db.connect();
+      expect((await db.call<EchoResult>('Secure', { text: 'w' })).result.text).toBe(`${USER}:w`);
+    }
+    const wrong = LegacySoap.create('ws-wrong')
+      .configure({
+        wsdlUrl: WSDL_FILE,
+        endpoint: `${server.url}/echo`,
+        security: 'ws-security',
+        user: USER,
+        password: 'nope',
+      })
+      .attach();
+    await wrong.connect();
+    const error = await errorOf(wrong.call('Secure', { text: 'w' }));
+    expect(error).toBeInstanceOf(LegacyAuthenticationError);
+    expect((error as BaseError).params).toMatchObject({ faultCode: 'wsse:FailedAuthentication' });
+  });
+
+  it('[3.2.7] a call that takes too long is unavailable', async () => {
+    const db = LegacySoap.create()
+      .configure({ wsdlUrl: WSDL_FILE, endpoint: `${server.url}/echo`, timeoutMs: 50 })
+      .attach();
+    await db.connect();
+    await expect(db.call('Slow', { text: 's' })).rejects.toThrow(LegacyUnavailableError);
+    const answer = await db.call<EchoResult>('Slow', { text: 's' }, { timeoutMs: 2000 });
+    expect(answer.result.text).toBe('s');
+  });
+
+  it('[3.2.8] maps the HTTP status of an answer without a fault', async () => {
+    const cases: [number, typeof BaseError][] = [
+      [404, LegacyNotFoundError],
+      [429, LegacyQuotaError],
+      [502, LegacyUnavailableError],
+      [503, LegacyUnavailableError],
+      [504, LegacyUnavailableError],
+    ];
+    for (const [status, cls] of cases) {
+      const db = LegacySoap.create(`status-${String(status)}`)
+        .configure({ wsdlUrl: WSDL_FILE, endpoint: `${server.url}/status/${String(status)}` })
+        .attach();
+      await db.connect();
+      await expect(db.call('Echo', { text: 'x' }), String(status)).rejects.toThrow(cls);
+      await expect(db.ping(), String(status)).rejects.toThrow(cls);
+    }
+  });
+
+  it('[3.2.9] sends the HTTP and SOAP headers of the options and of the call', async () => {
+    const db = LegacySoap.create()
+      .configure({
+        wsdlUrl: WSDL_FILE,
+        endpoint: `${server.url}/echo`,
+        headers: { 'Api-Key': 'k1', 'Channel-Id': 'web' },
+        soapHeaders: ['<t:Tenant xmlns:t="urn:tenant">acme</t:Tenant>'],
+      })
+      .attach();
+    await db.connect();
+    await db.call(
+      'Echo',
+      { text: 'h' },
+      {
+        headers: { 'Channel-Id': 'mobile' },
+        soapHeaders: [{ Trace: 'abc' }],
+      },
+    );
+    expect(server.httpHeaders).toMatchObject({ 'api-key': 'k1', 'channel-id': 'mobile' });
+    expect(server.soapHeaders).toMatchObject({ Tenant: 'acme', Trace: 'abc' });
+    await db.call('Echo', { text: 'h' });
+    expect(server.httpHeaders).toMatchObject({ 'channel-id': 'web' });
+    expect(server.soapHeaders).toEqual({ Tenant: 'acme' });
+  });
+
+  it('[3.2.10] an operation the WSDL does not have is a developer error', async () => {
+    const db = LegacySoap.create()
+      .configure({ wsdlUrl: WSDL_FILE, endpoint: `${server.url}/echo` })
+      .attach();
+    await db.connect();
+    for (const operation of ['Missing', 'describe']) {
+      const error = await errorOf(db.call(operation, {}));
+      expect((error as DeveloperError).code).toBe('leyyo.legacy.soap.unknown-operation');
+    }
+  });
+});
+
+describe('[3.3] config', () => {
+  afterEach(() => {
+    config.$testReset();
+    vi.unstubAllEnvs();
+  });
+
+  it('[3.3.1] the main connection reads LEGACY_SOAP_*, another name its own keys', () => {
+    vi.stubEnv('LEGACY_SOAP_WSDL_URL', 'https://efatura.example/service?wsdl');
+    vi.stubEnv('LEGACY_SOAP_ENDPOINT', 'https://test.efatura.example/service');
+    vi.stubEnv('LEGACY_SOAP_TIMEOUT_MS', '20000');
+    vi.stubEnv('LEGACY_SOAP_KPS_WSDL_URL', '/etc/kps/kps.wsdl');
+    vi.stubEnv('LEGACY_SOAP_KPS_SECURITY', 'ws-security');
+    vi.stubEnv('LEGACY_SOAP_KPS_USER', USER);
+    vi.stubEnv('LEGACY_SOAP_KPS_PASSWORD', PASSWORD);
+    vi.stubEnv('LEGACY_SOAP_KPS_PASSWORD_TYPE', 'digest');
+    vi.stubEnv('LEGACY_SOAP_KPS_CONNECT_TIMEOUT_MS', '3000');
+    const main = LegacySoap.create().configure(LEGACY_SOAP_CONFIG).attach();
+    const kps = LegacySoap.create('kps').configure(LEGACY_SOAP_CONFIG).attach();
+    config.load({ sources: [envSource()] });
+    expect(main.$leyyo.options()).toMatchObject({
+      wsdlUrl: 'https://efatura.example/service?wsdl',
+      endpoint: 'https://test.efatura.example/service',
+      security: 'none',
+      passwordType: 'text',
+      timeoutMs: 20000,
+    });
+    expect(kps.$leyyo.options()).toMatchObject({
+      wsdlUrl: '/etc/kps/kps.wsdl',
+      security: 'ws-security',
+      user: USER,
+      password: PASSWORD,
+      passwordType: 'digest',
+      connectTimeoutMs: 3000,
+    });
+  });
+
+  it('[3.3.2] the security mode of the config is checked against its literal', async () => {
+    vi.stubEnv('LEGACY_SOAP_WSDL_URL', WSDL_FILE);
+    vi.stubEnv('LEGACY_SOAP_SECURITY', 'kerberos');
+    const db = LegacySoap.create().configure(LEGACY_SOAP_CONFIG).attach();
+    config.load({ sources: [envSource()] });
+    await expect(db.connect()).rejects.toBeInstanceOf(ConfigLoadError);
+  });
+
+  it('[3.3.3] a connection of the config opens and calls', async () => {
+    const server = await EchoServer.start();
+    try {
+      vi.stubEnv('LEGACY_SOAP_WSDL_URL', WSDL_FILE);
+      vi.stubEnv('LEGACY_SOAP_ENDPOINT', `${server.url}/secure`);
+      vi.stubEnv('LEGACY_SOAP_SECURITY', 'basic');
+      vi.stubEnv('LEGACY_SOAP_USER', USER);
+      vi.stubEnv('LEGACY_SOAP_PASSWORD', PASSWORD);
+      const db = LegacySoap.create().configure(LEGACY_SOAP_CONFIG).attach();
+      config.load({ sources: [envSource()] });
+      await db.connect();
+      expect((await db.call<EchoResult>('Echo', { text: 'c' })).result.text).toBe('c');
+    } finally {
+      await server.stop();
+    }
+  });
+});

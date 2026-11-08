@@ -1,0 +1,56 @@
+# Contributing
+
+A Leyyo monorepo (the leyyo `mon` rules). Its packages live in `workspaces/<folder>` and share one
+version; the root `workspaces` field lists them in build order. The developer tools (bump, commit,
+publish, banner, generate) come from the global leyyo CLI (`npm i -g @leyyo/cli-runner`); nothing
+a CI runs needs it.
+
+## Dependencies
+
+- `@leyyo/core` comes from the registry; it is a peer dependency of every package, and a dev
+  dependency for its own tests.
+- Inside this repository packages resolve to their source through the `@leyyo/legacy-mono`
+  condition (tsconfig `customConditions`, Vitest `resolve.conditions`), in builds to `dist/`.
+  Every Leyyo monorepo has its own condition, so packages of another one resolve to their `dist/`.
+
+## Code
+
+English, JSDoc on every export, `.ts` extensions in relative imports, `import type`, full
+strictness, no `any`, standard TC39 decorators, `@leyyo/core` imported first. FQNs come from each
+package's `src/fqn.ts` (`FQN.of('X')`, prefix `leyyo.legacy`), made with `leyyo g fqn leyyo.legacy -w base`.
+
+- Legacy systems are data sources (the leyyo `dsr` rule): a driver `Legacy{Driver}` extends
+  `LegacyBase`, its setup `LegacySetup` (`.configure(...)`, `.native(...)`, `.attach()`); its config
+  `Legacy{Driver}Config` (`LEGACY_{DRIVER}_*`) is on demand. A driver reads its options when it
+  opens, never in its constructor, and runs every public operation through `run(op, ...)` (open
+  check, error mapping, metrics). `op` is a fixed word, never a path, a command or a filter.
+- `@leyyo/legacy-sftp` builds on `@leyyo/legacy-ssh` (`dsr.5.7`: its own config, no fallback).
+- The library of a driver is installed by that driver only and re-exported from it (`ssh2`,
+  `basicFtp`, `ldapts`, `soap`, `imapflow`).
+- Every package registers itself with `packageGuard` in `src/guard.ts`, the first import of its
+  `index.ts`. Error texts and literal texts live in `src/assets/i18n/en.json`; a test checks them.
+
+## Tests
+
+- Vitest; tests live in each package's `test/` folder as `*.test.ts`, with hierarchical ids
+  (`[1.1.2] ...`).
+- Test runs are quiet: test workers write nothing to stdout (`vitest.setup.ts`).
+- Each driver has tests without a server (setup, config, error mapping) and an in-process server
+  where its library has one (ssh2's `Server` for SSH and SFTP, `soap.listen` for SOAP). The suites
+  against a real server run when the driver's own keys are set (`dsr.7.1`) and are skipped
+  otherwise; the values are in the "Env" blocks of the Docker catalog:
+  | Keys                                                                  | Local container   |
+  | --------------------------------------------------------------------- | ----------------- |
+  | `LEGACY_SSH_HOST`, `_PORT`, `_USER`, `_PASSWORD`, `_HOST_FINGERPRINT` | `my-openssh`      |
+  | `LEGACY_SFTP_*` (the same, with `_ROOT`)                              | `my-openssh`      |
+  | `LEGACY_FTP_HOST`, `_PORT`, `_USER`, `_PASSWORD`, `_ROOT`             | `my-ftp`          |
+  | `LEGACY_LDAP_URL`, `_BIND_DN`, `_PASSWORD`, `_BASE_DN`                | `my-ldap` (lldap) |
+  | `LEGACY_IMAP_HOST`, `_PORT`, `_SECURE`, `_USER`, `_PASSWORD`          | `my-greenmail`    |
+  | none: SOAP runs only on its in-process server                         | none              |
+
+## Before committing
+
+`npm run check` must pass. Every commit raises the version, the same in every workspace:
+`leyyo commit "<message>"` raises the build number when needed (`leyyo bump minor` and the like
+for a bigger step). The pre-commit hook (`leyyo guard`) refuses a commit whose version is not
+greater than the one in `HEAD`.

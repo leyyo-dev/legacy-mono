@@ -1,0 +1,7 @@
+{
+  "leyyo.legacy.ftp.LegacyFtpSecurity": {
+    "none": "Plain FTP",
+    "explicit": "Explicit FTPS (AUTH TLS)",
+    "implicit": "Implicit FTPS"
+  }
+}

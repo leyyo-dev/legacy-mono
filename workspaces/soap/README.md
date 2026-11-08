@@ -1,0 +1,161 @@
+<!-- prettier-ignore-start -->
+<!-- banner:start -->
+```text
+░██
+░██
+░██ ░███████  ░████████ ░██████  ░███████ ░██    ░██
+░██░██    ░██░██    ░██      ░██░██    ░██░██    ░██
+░██░█████████░██    ░██ ░███████░██       ░██    ░██
+░██░██       ░██   ░███░██   ░██░██    ░██░██   ░███
+░██ ░███████  ░█████░██ ░█████░██░███████  ░█████░██
+                    ░██                          ░██
+              ░███████                     ░███████
+
+ ░███████  ░███████  ░██████  ░████████
+░██       ░██    ░██      ░██ ░██    ░██
+ ░███████ ░██    ░██ ░███████ ░██    ░██
+       ░██░██    ░██░██   ░██ ░███   ░██
+ ░███████  ░███████  ░█████░██░██░█████
+                              ░██
+                              ░██
+```
+<!-- banner:end -->
+<!-- prettier-ignore-end -->
+
+🟩 leyyo
+🟩 legacy
+🟩 soap
+🟩 wsdl
+🟩 web-services
+🟩 ws-security
+
+🟦 typescript
+
+🟥 x-be-component
+🟥 x-mr-child
+
+# @leyyo/legacy-soap
+
+The SOAP driver of the Leyyo legacy base: the client of one WSDL (e-Fatura, KPS / MERNİS, the
+services of a bank) on the [soap](https://www.npmjs.com/package/soap) library, which the package
+installs and re-exports (`import { soap } from '@leyyo/legacy-soap'`). Opening loads the WSDL, so a
+wrong WSDL stops the start.
+
+```ts
+import { LEGACY_SOAP_CONFIG, LegacySoap } from '@leyyo/legacy-soap';
+
+LegacySoap.create().configure(LEGACY_SOAP_CONFIG).attach(); // LEGACY_SOAP_*
+LegacySoap.create('kps') // LEGACY_SOAP_KPS_* with the config, or the options:
+  .configure({
+    wsdlUrl: 'https://kps.example/Service.svc?wsdl', // or the path of a local file
+    endpoint: 'https://test.kps.example/Service.svc', // instead of the WSDL's address
+    security: 'ws-security', // 'none' (the default), 'basic' (HTTP Basic), 'ws-security'
+    user,
+    password,
+    passwordType: 'digest', // of the UsernameToken: 'text' (the default) or 'digest'
+    timeoutMs: 20_000, // of a call; connectTimeoutMs bounds the WSDL and the health check
+  })
+  .attach();
+```
+
+What only code gives (no environment variable carries it) goes into the options next to them:
+`headers` (HTTP headers of every request) and `soapHeaders` (SOAP headers of every call: XML as
+text, or an object turned into XML).
+
+`.native(...)` takes the client options of the soap library (`forceSoap12Headers`, `wsdl_options`,
+`wsdl_headers`, `namespaceArrayElements`, its own axios instance as `request`, ...), `tls`, the
+client certificate of mutual TLS (`pfx` and `passphrase`, or `key` and `cert`, and `ca`), of which
+the driver makes one `https.Agent`, or a whole `httpsAgent` (a proxy, an agent made by the
+application). When both are given, `tls` wins and a warning is logged. The driver sets `endpoint`
+and `httpClient` itself.
+
+```ts
+LegacySoap.create('bank')
+  .configure(LEGACY_SOAP_CONFIG)
+  .native({ tls: { pfx: readFileSync('/secrets/client.p12'), passphrase } })
+  .attach();
+```
+
+Every request of a connection goes through one HTTP client of the driver, which the soap library
+uses for the WSDL (and the schemas it imports) as well as for the calls: the headers, the
+`Authorization` of `basic`, the agent of `tls` (or `httpsAgent`) and the timeout reach all of them.
+
+## Operations
+
+```ts
+const kps = legacies.get(LegacySoap, 'kps'); // or @InjectLegacy('kps')
+
+const { result, rawResponse } = await kps.call<Person>(
+  'TCKimlikNoDogrula',
+  { TCKimlikNo, Ad, Soyad, DogumYili },
+  { headers: { 'Request-Id': id }, soapHeaders: ['<h:Trace xmlns:h="urn:x">1</h:Trace>'] },
+);
+kps.operations(); // [{ service, port, operation, input, output }, ...] of the WSDL
+await kps.ping(); // a HEAD of the service's address
+kps.native; // the Client of the soap library
+```
+
+- `call(operation, args, { headers?, soapHeaders?, timeoutMs? })` runs an operation of the WSDL by
+  its name and gives back the body of the answer and its XML. When two ports have an operation of
+  the same name, the last port's is called; `native.Service.Port.Operation` reaches the others. An
+  operation the WSDL does not have is a `DeveloperError` (`leyyo.legacy.soap.unknown-operation`).
+- The metrics label every call `op="call"`, never with the operation's name.
+- The health check sends a `HEAD` to the service's address (the endpoint, else the WSDL's first
+  port): no body, no schemas, no operation run, and it reaches the address the calls go to.
+
+## Errors
+
+| What happened                                                        | Error class                 |
+| -------------------------------------------------------------------- | --------------------------- |
+| a Fault of the client (`Client`, `Sender`, `VersionMismatch`, ...)   | `LegacyRequestError`        |
+| a Fault of the server (`Server`, `Receiver`)                         | `LegacySystemError`         |
+| a WS-Security Fault (`wsse:FailedAuthentication`, ...), HTTP 401/403 | `LegacyAuthenticationError` |
+| HTTP 404 (a wrong endpoint), a missing local WSDL                    | `LegacyNotFoundError`       |
+| HTTP 429                                                             | `LegacyQuotaError`          |
+| HTTP 502/503/504, a refused or dropped connection, a timeout         | `LegacyUnavailableError`    |
+| a WSDL that does not parse, any other failure                        | `LegacySystemError`         |
+
+The params carry `connection`, `op`, the `faultCode`, `faultSubcode` (SOAP 1.2) and `faultString`
+of a Fault and the HTTP `status`; never the body of the answer.
+
+<!-- lists:start -->
+
+## Environment variables
+
+| Key                              | Type                                     | Default    | Secret | Aliases |
+| -------------------------------- | ---------------------------------------- | ---------- | ------ | ------- |
+| `LEGACY_SOAP_WSDL_URL`           | text                                     | (required) |        |         |
+| `LEGACY_SOAP_ENDPOINT`           | text \| undefined                        | (optional) |        |         |
+| `LEGACY_SOAP_SECURITY`           | leyyo.legacy.soap.LegacySoapSecurity     | `none`     |        |         |
+| `LEGACY_SOAP_USER`               | text \| undefined                        | (optional) |        |         |
+| `LEGACY_SOAP_PASSWORD`           | text \| undefined                        | (optional) | secret |         |
+| `LEGACY_SOAP_PASSWORD_TYPE`      | leyyo.legacy.soap.LegacySoapPasswordType | `text`     |        |         |
+| `LEGACY_SOAP_CONNECT_TIMEOUT_MS` | integer \| undefined                     | (optional) |        |         |
+| `LEGACY_SOAP_TIMEOUT_MS`         | integer \| undefined                     | (optional) |        |         |
+
+Read only when an instance is configured with the config of the driver (on demand); an instance
+named other than `main` reads the same keys with its name after the prefix
+(`LEGACY_SOAP_KPS_WSDL_URL`). The soap library reads no environment variable, so there are no
+aliases.
+
+## Errors of the package
+
+The package defines no error classes; it uses those of `@leyyo/legacy`.
+
+## Developer error codes
+
+- `leyyo.legacy.soap.missing-user`: `basic` or `ws-security` without a user.
+- `leyyo.legacy.soap.unknown-operation`: `call` of an operation the WSDL does not have.
+
+## Literals
+
+- `LegacySoapSecurity` (`leyyo.legacy.soap.LegacySoapSecurity`): `none`, `basic`, `ws-security`.
+- `LegacySoapPasswordType` (`leyyo.legacy.soap.LegacySoapPasswordType`): `text`, `digest`.
+
+<!-- lists:end -->
+
+## Tests
+
+The tests run a SOAP server of a small WSDL (`test/fixtures/echo.wsdl`) in the process with
+`soap.listen`: an echo, a Fault of the client and of the server, a WS-Security check, a slow
+operation, the same operations behind HTTP Basic, and gateway statuses. No container is needed.

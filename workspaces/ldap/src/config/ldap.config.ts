@@ -1,0 +1,48 @@
+import { Config, Field, Secret } from '@leyyo/core';
+import type { LegacyOptions } from '@leyyo/legacy';
+
+/** The FQN of `LegacyLdapConfig`, its token in `.configure(...)`. */
+export const LEGACY_LDAP_CONFIG = 'leyyo.legacy.ldap.LegacyLdapConfig';
+
+/**
+ * The options of an LDAP connection. The other options of ldapts' `ClientOptions` (`tlsOptions`
+ * with a CA or `rejectUnauthorized`, `strictDN`, a connection of its own) go to `.native(...)`.
+ */
+export interface LegacyLdapOptions extends LegacyOptions {
+  /** The server: `ldap://host:389` or `ldaps://host:636`. */
+  readonly url: string;
+  /**
+   * The DN the connection binds as, the service account
+   * (`uid=svc,ou=people,dc=example,dc=com`); anonymous when missing.
+   */
+  readonly bindDn?: string | undefined;
+  /** The password of `bindDn`. */
+  readonly password?: string | undefined;
+  /** Where searches start when they name no base: `dc=example,dc=com`. */
+  readonly baseDn?: string | undefined;
+  /** Whether an `ldap://` connection is upgraded with StartTLS before it binds. */
+  readonly startTls?: boolean | undefined;
+}
+
+/**
+ * The config of an LDAP connection, `LEGACY_LDAP_*`, read only when a connection uses it
+ * (`.configure(LEGACY_LDAP_CONFIG)`). ldapts reads no environment variable, so there are no
+ * aliases.
+ */
+@Config(LEGACY_LDAP_CONFIG, { prefix: 'LEGACY_LDAP', onDemand: true })
+export class LegacyLdapConfig implements LegacyLdapOptions {
+  /** `LEGACY_LDAP_URL`: the server, `ldap://` or `ldaps://`. */
+  @Field('text') url!: string;
+  /** `LEGACY_LDAP_BIND_DN`: the DN of the service account; anonymous when missing. */
+  @Field('text | undefined') bindDn: string | undefined;
+  /** `LEGACY_LDAP_PASSWORD`: the password of the service account. */
+  @Field('text | undefined') @Secret() password: string | undefined;
+  /** `LEGACY_LDAP_BASE_DN`: where searches start when they name no base. */
+  @Field('text | undefined') baseDn: string | undefined;
+  /** `LEGACY_LDAP_START_TLS`: whether an `ldap://` connection is upgraded with StartTLS. */
+  @Field('boolean | undefined') startTls: boolean | undefined;
+  /** `LEGACY_LDAP_CONNECT_TIMEOUT_MS`: how long connecting may take; no limit when missing. */
+  @Field('integer | undefined') connectTimeoutMs: number | undefined;
+  /** `LEGACY_LDAP_TIMEOUT_MS`: how long one operation may take; no limit when missing. */
+  @Field('integer | undefined') timeoutMs: number | undefined;
+}

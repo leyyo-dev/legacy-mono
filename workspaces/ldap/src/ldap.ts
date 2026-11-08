@@ -1,0 +1,435 @@
+import { DeveloperError, logger } from '@leyyo/core';
+import {
+  LegacyAuthenticationError,
+  LegacyBase,
+  LegacyConflictError,
+  LegacyNotFoundError,
+  LegacyQuotaError,
+  LegacyRequestError,
+  LegacySetup,
+  LegacyUnavailableError,
+  type LegacyErrorClass,
+  type LegacySettings,
+} from '@leyyo/legacy';
+import {
+  Change,
+  Client,
+  FilterParser,
+  type Filter,
+  InvalidCredentialsError,
+  ResultCodeError,
+  type ClientOptions,
+  type Entry,
+} from 'ldapts';
+import { LegacyLdapConfig, type LegacyLdapOptions } from './config/ldap.config.ts';
+import type { LegacyLdapScope } from './legacy-ldap-scope.ts';
+
+/** The keys of ldapts' `ClientOptions` that the options of the connection set. */
+const OWN_KEYS = ['url', 'timeout', 'connectTimeout', 'autoRebind'] as const;
+
+/**
+ * The library's own options of `.native(...)`: ldapts' `ClientOptions` (`tlsOptions` with a CA or
+ * `rejectUnauthorized`, `strictDN`, `createConnection`). The server and the timeouts are the
+ * options'; the driver binds again after a drop itself, so `autoRebind` is not taken.
+ */
+export type LegacyLdapNative = Omit<ClientOptions, (typeof OWN_KEYS)[number]>;
+
+/**
+ * The setup of `LegacyLdap`: `.configure(...)`, `.native(...)` with ldapts' client options,
+ * `.attach()`.
+ */
+export class LegacyLdapSetup extends LegacySetup<
+  LegacyLdap,
+  LegacyLdapOptions,
+  LegacyLdapOptions,
+  LegacyLdapNative
+> {}
+
+/**
+ * The filter of a search: a filter text, or a filter object of ldapts (`EqualityFilter`,
+ * `AndFilter`, ...). Never put a value of a user into a filter text by hand; build the text with
+ * ldapts' `escapeFilter` tag (`` ldapts.escapeFilter`(uid=${name})` ``), which escapes every
+ * value, or use the filter objects, which need no escaping.
+ */
+export type LegacyLdapFilter = string | Filter;
+
+/** How `search` and `findOne` search. */
+export interface LegacyLdapSearchOptions {
+  /** The DN the search starts at; the `baseDn` of the options when missing. */
+  readonly base?: string | undefined;
+  /** `base`, `one` or `sub` (the default). */
+  readonly scope?: LegacyLdapScope | undefined;
+  /** The attributes to return; all user attributes when missing. */
+  readonly attributes?: readonly string[] | undefined;
+  /**
+   * How many entries to return at most; the server's limit when missing. With a limit, a search
+   * that finds more returns the first ones, not an error; the driver cuts the list also when the
+   * server ignores the limit.
+   */
+  readonly sizeLimit?: number | undefined;
+  /**
+   * Whether the server returns the entries in pages (the paged results control), needed for more
+   * entries than the server's own size limit (1000 in Active Directory): `true` for pages of 100,
+   * or the size of a page. The result is still one list.
+   */
+  readonly paged?: boolean | { readonly pageSize: number } | undefined;
+}
+
+/** The attributes of a new entry, by name: one value or several. */
+export type LegacyLdapAttributes = Readonly<Record<string, string | readonly string[]>>;
+
+/** An entry of the directory: its `dn` and its attributes, as ldapts gives them. */
+export type LegacyLdapEntry = Entry;
+
+const log = logger.named('leyyo.legacy.ldap');
+
+/** The URL of an LDAP server. */
+const URL_PATTERN = /^ldaps?:\/\/[^/]+\/?$/i;
+
+/** The LDAP result codes, by the error class of the package (RFC 4511, appendix A). */
+const RESULT_CODES: Readonly<Record<number, LegacyErrorClass>> = {
+  2: LegacyRequestError, // protocolError
+  3: LegacyUnavailableError, // timeLimitExceeded
+  4: LegacyQuotaError, // sizeLimitExceeded
+  7: LegacyRequestError, // authMethodNotSupported
+  8: LegacyAuthenticationError, // strongerAuthRequired
+  11: LegacyQuotaError, // adminLimitExceeded
+  12: LegacyRequestError, // unavailableCriticalExtension
+  13: LegacyAuthenticationError, // confidentialityRequired
+  16: LegacyNotFoundError, // noSuchAttribute
+  17: LegacyRequestError, // undefinedAttributeType
+  18: LegacyRequestError, // inappropriateMatching
+  19: LegacyRequestError, // constraintViolation
+  20: LegacyConflictError, // attributeOrValueExists
+  21: LegacyRequestError, // invalidAttributeSyntax
+  32: LegacyNotFoundError, // noSuchObject
+  34: LegacyRequestError, // invalidDNSyntax
+  48: LegacyAuthenticationError, // inappropriateAuthentication
+  49: LegacyAuthenticationError, // invalidCredentials
+  50: LegacyAuthenticationError, // insufficientAccessRights
+  51: LegacyUnavailableError, // busy
+  52: LegacyUnavailableError, // unavailable
+  53: LegacyUnavailableError, // unwillingToPerform
+  64: LegacyRequestError, // namingViolation
+  65: LegacyRequestError, // objectClassViolation
+  66: LegacyConflictError, // notAllowedOnNonLeaf
+  67: LegacyRequestError, // notAllowedOnRDN
+  68: LegacyConflictError, // entryAlreadyExists
+  69: LegacyRequestError, // objectClassModsProhibited
+  87: LegacyRequestError, // filterError (ldapts: 0x57)
+};
+
+/** Codes of Node's sockets and TLS for a server that cannot be reached. */
+const NET_CODES: ReadonlySet<string> = new Set([
+  'ECONNREFUSED',
+  'ECONNRESET',
+  'ECONNABORTED',
+  'ETIMEDOUT',
+  'EHOSTUNREACH',
+  'ENETUNREACH',
+  'ENOTFOUND',
+  'EAI_AGAIN',
+  'EPIPE',
+]);
+
+/** The messages of ldapts' plain errors for a lost or slow connection. */
+const NET_MESSAGE =
+  /^(Connection timeout|Socket error|Connection closed|Socket connection not established|\w+: Operation timed out)/;
+
+/** The messages of ldapts' plain errors for a filter text it cannot parse. */
+const FILTER_MESSAGE =
+  /^(Filter cannot be empty|Unbalanced parens|Missing paren|Invalid (attribute name|expression|extensible filter|escaped hex|search filter|substring filter|ext_match)|Illegal unescaped|Wildcard missing|Missing :=)/;
+
+/**
+ * A directory over LDAP (OpenLDAP, Active Directory, 389 Directory Server, lldap) on ldapts:
+ * `LegacyLdap.create().configure(LEGACY_LDAP_CONFIG).attach()` reads `LEGACY_LDAP_*`,
+ * `.configure({ url, bindDn, password, baseDn })` takes the options.
+ *
+ * The connection binds as `bindDn`, the service account, when it opens, and binds again (after
+ * StartTLS when `startTls` is set) on the first operation after the server dropped it.
+ * `authenticate` checks the password of a user on a client of its own, so the service connection
+ * keeps its bind.
+ */
+export class LegacyLdap extends LegacyBase<Client, LegacyLdapOptions> {
+  private _rebinding: Promise<void> | undefined;
+
+  /** The setup of an LDAP connection. */
+  static create(name?: string): LegacyLdapSetup {
+    return new LegacyLdapSetup(
+      name,
+      (settings, n, library) => new LegacyLdap(n, settings, library),
+      LegacyLdapConfig,
+    );
+  }
+
+  protected constructor(
+    name: string,
+    settings: LegacySettings<LegacyLdapOptions, LegacyLdapOptions>,
+    library: LegacyLdapNative | undefined,
+  ) {
+    super('ldap', name, settings, library);
+  }
+
+  /**
+   * The entries that match `filter`, below `base` (the `baseDn` of the options when missing).
+   * @throws {DeveloperError} `leyyo.legacy.ldap.missing-base` without a base.
+   * @throws {LegacyRequestError} for a filter that is not valid, and the other error classes,
+   * mapped from the library's error.
+   */
+  async search(
+    filter: LegacyLdapFilter,
+    options: LegacyLdapSearchOptions = {},
+  ): Promise<LegacyLdapEntry[]> {
+    const base = this._baseOf(options);
+    return await this.run('search', async (native) => {
+      const parsed = this._parse(filter);
+      await this._ready(native);
+      const { searchEntries } = await native.search(base, {
+        filter: parsed,
+        scope: options.scope ?? 'sub',
+        ...(options.attributes === undefined ? {} : { attributes: [...options.attributes] }),
+        ...(options.sizeLimit === undefined ? {} : { sizeLimit: options.sizeLimit }),
+        ...(options.paged === undefined ? {} : { paged: options.paged }),
+      });
+      // Not every server keeps the limit of the request (lldap does not).
+      return options.sizeLimit === undefined
+        ? searchEntries
+        : searchEntries.slice(0, options.sizeLimit);
+    });
+  }
+
+  /**
+   * The first entry that matches `filter`; `undefined` when none does.
+   * @throws {DeveloperError} `leyyo.legacy.ldap.missing-base` without a base.
+   * @throws {LegacyRequestError} for a filter that is not valid, and the other error classes,
+   * mapped from the library's error.
+   */
+  async findOne(
+    filter: LegacyLdapFilter,
+    options: Omit<LegacyLdapSearchOptions, 'sizeLimit' | 'paged'> = {},
+  ): Promise<LegacyLdapEntry | undefined> {
+    const base = this._baseOf(options);
+    return await this.run('find-one', async (native) => {
+      const parsed = this._parse(filter);
+      await this._ready(native);
+      const { searchEntries } = await native.search(base, {
+        filter: parsed,
+        scope: options.scope ?? 'sub',
+        sizeLimit: 1,
+        ...(options.attributes === undefined ? {} : { attributes: [...options.attributes] }),
+      });
+      return searchEntries[0];
+    });
+  }
+
+  /**
+   * Whether `password` is the password of `dn`: binds as that user on a client of its own, which
+   * it closes right after; the service connection is untouched. A wrong password, an unknown user
+   * and an empty password (an LDAP server accepts it as an anonymous bind) are `false`.
+   * @throws {LegacyUnavailableError} when the server cannot be reached, and the other error
+   * classes, mapped from the library's error.
+   */
+  authenticate(dn: string, password: string): Promise<boolean> {
+    return this.run('authenticate', async () => {
+      if (dn === '' || password === '') {
+        return false;
+      }
+      const client = this._client();
+      try {
+        await this._secure(client);
+        await client.bind(dn, password);
+        return true;
+      } catch (e) {
+        if (e instanceof InvalidCredentialsError) {
+          return false;
+        }
+        throw e;
+      } finally {
+        await client.unbind().catch(() => undefined);
+      }
+    });
+  }
+
+  /**
+   * Adds the entry `dn` with its attributes (`objectClass` among them).
+   * @throws {LegacyConflictError} when it exists, and the other error classes, mapped from the
+   * library's error.
+   */
+  add(dn: string, attributes: LegacyLdapAttributes): Promise<void> {
+    return this.run('add', async (native) => {
+      await this._ready(native);
+      const values: Record<string, string | string[]> = {};
+      for (const [key, value] of Object.entries(attributes)) {
+        values[key] = typeof value === 'string' ? value : [...value];
+      }
+      await native.add(dn, values);
+    });
+  }
+
+  /**
+   * Changes the attributes of the entry `dn`: ldapts' `Change` objects
+   * (`new ldapts.Change({ operation: 'replace', modification: new ldapts.Attribute({ type, values }) })`),
+   * applied in order and atomically.
+   * @throws {LegacyNotFoundError} when the entry does not exist, and the other error classes,
+   * mapped from the library's error.
+   */
+  modify(dn: string, changes: Change | readonly Change[]): Promise<void> {
+    return this.run('modify', async (native) => {
+      await this._ready(native);
+      await native.modify(dn, changes instanceof Change ? changes : [...changes]);
+    });
+  }
+
+  /**
+   * Deletes the entry `dn`; an entry with children cannot be deleted.
+   * @throws {LegacyNotFoundError} when it does not exist, {LegacyConflictError} when it has
+   * children, and the other error classes, mapped from the library's error.
+   */
+  delete(dn: string): Promise<void> {
+    return this.run('delete', async (native) => {
+      await this._ready(native);
+      await native.del(dn);
+    });
+  }
+
+  /**
+   * Whether the attribute `attribute` of the entry `dn` has the value `value`, as the server
+   * compares it.
+   * @throws {LegacyNotFoundError} when the entry or the attribute does not exist, and the other
+   * error classes, mapped from the library's error.
+   */
+  compare(dn: string, attribute: string, value: string): Promise<boolean> {
+    return this.run('compare', async (native) => {
+      await this._ready(native);
+      return native.compare(dn, attribute, value);
+    });
+  }
+
+  /**
+   * Creates the client, upgrades it with StartTLS when asked and binds as `bindDn`; the options
+   * win over `.native(...)`.
+   * @throws {DeveloperError} `leyyo.legacy.ldap.invalid-url`, `leyyo.legacy.ldap.start-tls-on-ldaps`.
+   */
+  protected async open(): Promise<Client> {
+    const { url, startTls } = this.resolved();
+    if (!URL_PATTERN.test(url)) {
+      throw new DeveloperError(
+        'leyyo.legacy.ldap.invalid-url',
+        'An LDAP URL is ldap://host:port or ldaps://host:port',
+        { connection: this.name },
+      );
+    }
+    if (startTls === true && url.toLowerCase().startsWith('ldaps:')) {
+      throw new DeveloperError(
+        'leyyo.legacy.ldap.start-tls-on-ldaps',
+        'StartTLS upgrades an ldap:// connection; an ldaps:// one is encrypted already',
+        { connection: this.name },
+      );
+    }
+    const library = (this.library ?? {}) as Partial<ClientOptions>;
+    for (const key of OWN_KEYS) {
+      if (library[key] !== undefined) {
+        log.warn(`${key} of .native(...) is overridden by the options`, { connection: this.name });
+      }
+    }
+    const client = this._client();
+    try {
+      await this._prepare(client);
+    } catch (e) {
+      await client.unbind().catch(() => undefined);
+      throw e;
+    }
+    return client;
+  }
+
+  protected async shut(native: Client): Promise<void> {
+    await native.unbind();
+  }
+
+  protected async check(native: Client): Promise<void> {
+    await this._ready(native);
+    // The root DSE: every server answers it, also to an anonymous client.
+    await native.search('', { scope: 'base', filter: '(objectClass=*)', attributes: ['1.1'] });
+  }
+
+  protected errorClassOf(e: unknown): LegacyErrorClass | undefined {
+    if (e instanceof ResultCodeError) {
+      return RESULT_CODES[e.code];
+    }
+    if (!(e instanceof Error)) {
+      return undefined;
+    }
+    const code = (e as { code?: unknown }).code;
+    if (typeof code === 'string' && (NET_CODES.has(code) || code.startsWith('ERR_TLS_'))) {
+      return LegacyUnavailableError;
+    }
+    if (NET_MESSAGE.test(e.message)) {
+      return LegacyUnavailableError;
+    }
+    return FILTER_MESSAGE.test(e.message) ? LegacyRequestError : undefined;
+  }
+
+  /** A new client of ldapts from the options and `.native(...)`; not connected yet. */
+  private _client(): Client {
+    const { url, connectTimeoutMs, timeoutMs } = this.resolved();
+    return new Client({
+      ...(this.library as LegacyLdapNative | undefined),
+      url,
+      ...(connectTimeoutMs === undefined ? {} : { connectTimeout: connectTimeoutMs }),
+      ...(timeoutMs === undefined ? {} : { timeout: timeoutMs }),
+    });
+  }
+
+  /** Upgrades a new client with StartTLS when the options ask for it. */
+  private async _secure(client: Client): Promise<void> {
+    if (this.resolved().startTls === true) {
+      // startTLS writes the socket into the options it is given, so it gets a copy.
+      const tlsOptions = (this.library as LegacyLdapNative | undefined)?.tlsOptions;
+      await client.startTLS({ ...tlsOptions });
+    }
+  }
+
+  /** Upgrades the service connection when asked and binds as `bindDn`; anonymous without it. */
+  private async _prepare(client: Client): Promise<void> {
+    await this._secure(client);
+    const { bindDn, password } = this.resolved();
+    if (bindDn !== undefined && bindDn !== '') {
+      await client.bind(bindDn, password ?? '');
+    }
+  }
+
+  /**
+   * Binds again after the server dropped the connection: ldapts connects again by itself, but
+   * without StartTLS and without a bind. Concurrent operations wait for one rebind.
+   */
+  private async _ready(native: Client): Promise<void> {
+    if (native.isConnected) {
+      return;
+    }
+    this._rebinding ??= this._prepare(native).finally(() => {
+      this._rebinding = undefined;
+    });
+    await this._rebinding;
+  }
+
+  /** A filter text parsed before the search, so a wrong one fails without the network. */
+  private _parse(filter: LegacyLdapFilter): Filter {
+    return typeof filter === 'string' ? FilterParser.parseString(filter) : filter;
+  }
+
+  /**
+   * The base of a search.
+   * @throws {DeveloperError} `leyyo.legacy.ldap.missing-base`.
+   */
+  private _baseOf(options: LegacyLdapSearchOptions): string {
+    const base = options.base ?? this.resolved().baseDn;
+    if (base === undefined) {
+      throw new DeveloperError(
+        'leyyo.legacy.ldap.missing-base',
+        'An LDAP search needs a base: the base option or the baseDn of the connection',
+        { connection: this.name },
+      );
+    }
+    return base;
+  }
+}

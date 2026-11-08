@@ -1,0 +1,53 @@
+import { Config, Field, Secret } from '@leyyo/core';
+import type { LegacyOptions } from '@leyyo/legacy';
+import type { LegacyFtpSecurity } from '../legacy-ftp-security.ts';
+
+/** The FQN of `LegacyFtpConfig`, its token in `.configure(...)`. */
+export const LEGACY_FTP_CONFIG = 'leyyo.legacy.ftp.LegacyFtpConfig';
+
+/**
+ * The options of an FTP connection. Transfers are always passive (basic-ftp has no active mode).
+ * The TLS objects (a CA, `rejectUnauthorized`) go to `.native(...)`.
+ */
+export interface LegacyFtpOptions extends LegacyOptions {
+  /** The server's host name or address. */
+  readonly host: string;
+  /** The control port; `21`, or `990` with `security: 'implicit'`, when missing. */
+  readonly port?: number | undefined;
+  /** The user; `anonymous` when missing. */
+  readonly user?: string | undefined;
+  /** The password of the user; basic-ftp's `guest` when missing. */
+  readonly password?: string | undefined;
+  /** `none` (the default), `explicit` FTPS or `implicit` FTPS. */
+  readonly security?: LegacyFtpSecurity | undefined;
+  /**
+   * The folder every path is relative to, absolute (`/data/in`) or relative to the login folder
+   * (`in`); the login folder when missing. It must exist: the driver never creates it.
+   */
+  readonly root?: string | undefined;
+}
+
+/**
+ * The config of an FTP connection, `LEGACY_FTP_*`, read only when a connection uses it
+ * (`.configure(LEGACY_FTP_CONFIG)`). basic-ftp reads no environment variable, so there are no
+ * aliases.
+ */
+@Config(LEGACY_FTP_CONFIG, { prefix: 'LEGACY_FTP', onDemand: true })
+export class LegacyFtpConfig implements LegacyFtpOptions {
+  /** `LEGACY_FTP_HOST`: the server's host name or address. */
+  @Field('text') host!: string;
+  /** `LEGACY_FTP_PORT`: the control port; `21` (`990` for implicit FTPS) when missing. */
+  @Field('integer | undefined') port: number | undefined;
+  /** `LEGACY_FTP_USER`: the user; `anonymous` when missing. */
+  @Field('text | undefined') user: string | undefined;
+  /** `LEGACY_FTP_PASSWORD`: the password of the user. */
+  @Field('text | undefined') @Secret() password: string | undefined;
+  /** `LEGACY_FTP_SECURITY`: `none` (the default), `explicit` or `implicit`. */
+  @Field('leyyo.legacy.ftp.LegacyFtpSecurity | undefined') security: LegacyFtpSecurity | undefined;
+  /** `LEGACY_FTP_ROOT`: the folder every path is relative to; the login folder when missing. */
+  @Field('text | undefined') root: string | undefined;
+  /** `LEGACY_FTP_CONNECT_TIMEOUT_MS`: how long connecting and logging in may take. */
+  @Field('integer | undefined') connectTimeoutMs: number | undefined;
+  /** `LEGACY_FTP_TIMEOUT_MS`: how long the server may stay silent in an operation; 30 s when missing. */
+  @Field('integer | undefined') timeoutMs: number | undefined;
+}

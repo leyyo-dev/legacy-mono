@@ -1,0 +1,82 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<definitions name="EchoService"
+  targetNamespace="http://leyyo.test/echo"
+  xmlns="http://schemas.xmlsoap.org/wsdl/"
+  xmlns:soap="http://schemas.xmlsoap.org/wsdl/soap/"
+  xmlns:tns="http://leyyo.test/echo"
+  xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+  <types>
+    <xsd:schema targetNamespace="http://leyyo.test/echo" elementFormDefault="qualified">
+      <xsd:complexType name="Text">
+        <xsd:sequence>
+          <xsd:element name="text" type="xsd:string"/>
+        </xsd:sequence>
+      </xsd:complexType>
+      <xsd:element name="EchoRequest" type="tns:Text"/>
+      <xsd:element name="EchoResponse" type="tns:Text"/>
+      <xsd:element name="ClientFaultRequest" type="tns:Text"/>
+      <xsd:element name="ClientFaultResponse" type="tns:Text"/>
+      <xsd:element name="ServerFaultRequest" type="tns:Text"/>
+      <xsd:element name="ServerFaultResponse" type="tns:Text"/>
+      <xsd:element name="SecureRequest" type="tns:Text"/>
+      <xsd:element name="SecureResponse" type="tns:Text"/>
+      <xsd:element name="SlowRequest" type="tns:Text"/>
+      <xsd:element name="SlowResponse" type="tns:Text"/>
+    </xsd:schema>
+  </types>
+
+  <message name="EchoInput"><part name="body" element="tns:EchoRequest"/></message>
+  <message name="EchoOutput"><part name="body" element="tns:EchoResponse"/></message>
+  <message name="ClientFaultInput"><part name="body" element="tns:ClientFaultRequest"/></message>
+  <message name="ClientFaultOutput"><part name="body" element="tns:ClientFaultResponse"/></message>
+  <message name="ServerFaultInput"><part name="body" element="tns:ServerFaultRequest"/></message>
+  <message name="ServerFaultOutput"><part name="body" element="tns:ServerFaultResponse"/></message>
+  <message name="SecureInput"><part name="body" element="tns:SecureRequest"/></message>
+  <message name="SecureOutput"><part name="body" element="tns:SecureResponse"/></message>
+  <message name="SlowInput"><part name="body" element="tns:SlowRequest"/></message>
+  <message name="SlowOutput"><part name="body" element="tns:SlowResponse"/></message>
+
+  <portType name="EchoPortType">
+    <operation name="Echo"><input message="tns:EchoInput"/><output message="tns:EchoOutput"/></operation>
+    <operation name="ClientFault"><input message="tns:ClientFaultInput"/><output message="tns:ClientFaultOutput"/></operation>
+    <operation name="ServerFault"><input message="tns:ServerFaultInput"/><output message="tns:ServerFaultOutput"/></operation>
+    <operation name="Secure"><input message="tns:SecureInput"/><output message="tns:SecureOutput"/></operation>
+    <operation name="Slow"><input message="tns:SlowInput"/><output message="tns:SlowOutput"/></operation>
+  </portType>
+
+  <binding name="EchoBinding" type="tns:EchoPortType">
+    <soap:binding style="document" transport="http://schemas.xmlsoap.org/soap/http"/>
+    <operation name="Echo">
+      <soap:operation soapAction="http://leyyo.test/echo/Echo"/>
+      <input><soap:body use="literal"/></input>
+      <output><soap:body use="literal"/></output>
+    </operation>
+    <operation name="ClientFault">
+      <soap:operation soapAction="http://leyyo.test/echo/ClientFault"/>
+      <input><soap:body use="literal"/></input>
+      <output><soap:body use="literal"/></output>
+    </operation>
+    <operation name="ServerFault">
+      <soap:operation soapAction="http://leyyo.test/echo/ServerFault"/>
+      <input><soap:body use="literal"/></input>
+      <output><soap:body use="literal"/></output>
+    </operation>
+    <operation name="Secure">
+      <soap:operation soapAction="http://leyyo.test/echo/Secure"/>
+      <input><soap:body use="literal"/></input>
+      <output><soap:body use="literal"/></output>
+    </operation>
+    <operation name="Slow">
+      <soap:operation soapAction="http://leyyo.test/echo/Slow"/>
+      <input><soap:body use="literal"/></input>
+      <output><soap:body use="literal"/></output>
+    </operation>
+  </binding>
+
+  <!-- The address is a closed port: the tests give the server's address as the endpoint. -->
+  <service name="EchoService">
+    <port name="EchoPort" binding="tns:EchoBinding">
+      <soap:address location="http://127.0.0.1:9/echo"/>
+    </port>
+  </service>
+</definitions>

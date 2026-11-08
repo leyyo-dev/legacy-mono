@@ -1,0 +1,531 @@
+import { randomUUID } from 'node:crypto';
+import { posix } from 'node:path';
+import { Readable } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
+import { DeveloperError } from '@leyyo/core';
+import {
+  LegacyAuthenticationError,
+  LegacyConflictError,
+  LegacyNotFoundError,
+  LegacyRequestError,
+  LegacyUnavailableError,
+  type LegacyErrorClass,
+  type LegacyFileBody,
+  type LegacyFileEntry,
+  type LegacyFiles,
+  type LegacyFileType,
+  type LegacySettings,
+  type LegacyWriteOptions,
+} from '@leyyo/legacy';
+import { LegacySsh, LegacySshSetup, ssh2, type LegacySshNative } from '@leyyo/legacy-ssh';
+import { LegacySftpConfig, type LegacySftpOptions } from './config/sftp.config.ts';
+
+/** The setup of `LegacySftp`: `.configure(...)`, `.native(...)` with ssh2's `ConnectConfig`, `.attach()`. */
+export class LegacySftpSetup extends LegacySshSetup<LegacySftpOptions, LegacySftp> {}
+
+// ssh2 comes with @leyyo/legacy-ssh, which re-exports it.
+type Client = ssh2.Client;
+type SFTPWrapper = ssh2.SFTPWrapper;
+type Stats = ssh2.Stats;
+
+const { STATUS_CODE } = ssh2.utils.sftp;
+
+/** The status codes of SFTP and their error classes; `FAILURE` is told apart by the operation. */
+const STATUSES: Readonly<Record<number, LegacyErrorClass>> = {
+  [STATUS_CODE.NO_SUCH_FILE]: LegacyNotFoundError,
+  [STATUS_CODE.PERMISSION_DENIED]: LegacyAuthenticationError,
+  [STATUS_CODE.NO_CONNECTION]: LegacyUnavailableError,
+  [STATUS_CODE.CONNECTION_LOST]: LegacyUnavailableError,
+  [STATUS_CODE.OP_UNSUPPORTED]: LegacyRequestError,
+};
+
+/** The file type bits of a mode, and the type of each. */
+const TYPE_MASK = 0o170000;
+const TYPES: Readonly<Record<number, LegacyFileType>> = {
+  0o040000: 'directory',
+  0o100000: 'file',
+  0o120000: 'symlink',
+};
+
+/** A path of the connection: as the caller sees it, and as the server does. */
+interface FilePath {
+  /** Relative to the root, normalized: `reports/2026/a.csv`; `''` for the root. */
+  readonly relative: string;
+  /** On the server: the root and the relative path. */
+  readonly remote: string;
+}
+
+/** What ssh2's callbacks give: an error, or the value. */
+type Callback<T> = (e: Error | null | undefined, value: T) => void;
+
+/**
+ * The files of a remote folder over SFTP, on ssh2: `LegacySftp.create().configure(LEGACY_SFTP_CONFIG)
+ * .attach()` reads `LEGACY_SFTP_*`, `.configure({ host, user, password, root })` takes the options.
+ *
+ * It is an SSH connection (`LegacySsh`, `exec` included) with one SFTP channel on it, opened at
+ * bootstrap and again after a drop. Paths are POSIX paths relative to `root`, never absolute and
+ * never with `..`. `write` writes a temporary file in the same folder and renames it into place,
+ * so readers never see half a file.
+ */
+export class LegacySftp extends LegacySsh<LegacySftpOptions> implements LegacyFiles {
+  private _sftp: SFTPWrapper | undefined;
+  private _opening: Promise<SFTPWrapper> | undefined;
+  private _rootPath: string | undefined;
+
+  /** The setup of an SFTP connection. */
+  static override create(name?: string): LegacySftpSetup {
+    return new LegacySftpSetup(
+      name,
+      (settings, n, library) => new LegacySftp(n, settings, library),
+      LegacySftpConfig,
+    );
+  }
+
+  /** Takes the name, where the settings come from and `.native(...)`. */
+  protected constructor(
+    name: string,
+    settings: LegacySettings<LegacySftpOptions, LegacySftpOptions>,
+    library: LegacySshNative | undefined,
+  ) {
+    super(name, settings, library, 'sftp');
+  }
+
+  /**
+   * The entries of a folder (`''` for the root), in name order, without `.` and `..`.
+   * @throws {LegacyNotFoundError} for a missing folder, and the other error classes of the package.
+   * @throws {DeveloperError} `leyyo.legacy.sftp.invalid-path`.
+   */
+  async list(path = ''): Promise<LegacyFileEntry[]> {
+    const file = this._path(path, true);
+    return this._files('list', async (sftp) => {
+      const items = await this._call<ssh2.FileEntryWithStats[]>((c) => {
+        sftp.readdir(file.remote, c);
+      });
+      return items
+        .filter((i) => i.filename !== '.' && i.filename !== '..')
+        .map((i) => this._entry(this._join(file.relative, i.filename), i.filename, i.attrs))
+        .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+    });
+  }
+
+  /**
+   * The entry of a path, or `undefined` when it does not exist; a symbolic link is itself, not
+   * what it points to.
+   * @throws {DeveloperError} `leyyo.legacy.sftp.invalid-path`.
+   */
+  async stat(path: string): Promise<LegacyFileEntry | undefined> {
+    const file = this._path(path, true);
+    return this._files('stat', async (sftp) => {
+      const stats = await this._lstat(sftp, file.remote);
+      return stats === undefined
+        ? undefined
+        : this._entry(file.relative, posix.basename(file.relative), stats);
+    });
+  }
+
+  /**
+   * Whether a path exists.
+   * @throws {DeveloperError} `leyyo.legacy.sftp.invalid-path`.
+   */
+  async exists(path: string): Promise<boolean> {
+    const file = this._path(path, true);
+    return this._files(
+      'exists',
+      async (sftp) => (await this._lstat(sftp, file.remote)) !== undefined,
+    );
+  }
+
+  /**
+   * The content of a file.
+   * @throws {LegacyNotFoundError} for a missing file, and the other error classes of the package.
+   * @throws {DeveloperError} `leyyo.legacy.sftp.invalid-path`.
+   */
+  async read(path: string): Promise<Uint8Array> {
+    const file = this._path(path);
+    return this._files('read', async (sftp) => {
+      const content = await this._call<Buffer>((c) => {
+        sftp.readFile(file.remote, c);
+      });
+      return new Uint8Array(content.buffer, content.byteOffset, content.byteLength);
+    });
+  }
+
+  /**
+   * The content of a file as a stream; the file is opened before it returns, so a missing one
+   * fails here. An error while reading is an error of the stream, as ssh2 gives it.
+   * @throws {LegacyNotFoundError} for a missing file, and the other error classes of the package.
+   * @throws {DeveloperError} `leyyo.legacy.sftp.invalid-path`.
+   */
+  async readStream(path: string): Promise<Readable> {
+    const file = this._path(path);
+    return this._files('read-stream', async (sftp) => {
+      const handle = await this._call<Buffer>((c) => {
+        sftp.open(file.remote, 'r', c);
+      });
+      return sftp.createReadStream(file.remote, { handle, autoClose: true });
+    });
+  }
+
+  /**
+   * Writes a file: into a temporary name in the same folder, then renamed into place. Replacing
+   * a file uses `posix-rename@openssh.com` where the server has it (atomic); a server without it
+   * removes the old file first. With `canOverwrite: false` an existing file is refused, by a check
+   * and by the plain SFTP rename, which never replaces a file on OpenSSH. The folder must exist.
+   * @throws {LegacyConflictError} for an existing file with `canOverwrite: false`.
+   * @throws {LegacyNotFoundError} for a missing folder, and the other error classes of the package.
+   * @throws {DeveloperError} `leyyo.legacy.sftp.invalid-path`.
+   */
+  async write(path: string, body: LegacyFileBody, options: LegacyWriteOptions = {}): Promise<void> {
+    const file = this._path(path);
+    const canOverwrite = options.canOverwrite ?? true;
+    await this._files('write', async (sftp) => {
+      if (!canOverwrite && (await this._lstat(sftp, file.remote)) !== undefined) {
+        throw new LegacyConflictError({ connection: this.name, op: 'write' });
+      }
+      const folder = posix.dirname(file.remote);
+      const temp = posix.join(
+        folder,
+        `.${posix.basename(file.remote)}.${randomUUID().slice(0, 8)}.tmp`,
+      );
+      try {
+        const source = body instanceof Readable ? body : Readable.from([Buffer.from(body)]);
+        await pipeline(source, sftp.createWriteStream(temp, { flags: 'w' }));
+        await this._place(sftp, temp, file.remote, canOverwrite);
+      } catch (e) {
+        await this._call<undefined>((c) => {
+          sftp.unlink(temp, (error) => {
+            c(error, undefined);
+          });
+        }).catch(() => undefined);
+        throw e;
+      }
+    });
+  }
+
+  /**
+   * Renames a file or a folder; an existing target is refused (the plain SFTP rename).
+   * @throws {LegacyConflictError} for an existing target.
+   * @throws {LegacyNotFoundError} for a missing source, and the other error classes of the package.
+   * @throws {DeveloperError} `leyyo.legacy.sftp.invalid-path`.
+   */
+  async rename(from: string, to: string): Promise<void> {
+    const source = this._path(from);
+    const target = this._path(to);
+    await this._files('rename', (sftp) =>
+      this._rename(sftp, source.remote, target.remote, 'rename'),
+    );
+  }
+
+  /**
+   * Removes a file; nothing for a missing one.
+   * @throws {DeveloperError} `leyyo.legacy.sftp.invalid-path`.
+   */
+  async remove(path: string): Promise<void> {
+    const file = this._path(path);
+    await this._files('remove', async (sftp) => {
+      await this._missing(
+        this._call<undefined>((c) => {
+          sftp.unlink(file.remote, (e) => {
+            c(e, undefined);
+          });
+        }),
+      );
+    });
+  }
+
+  /**
+   * Creates a folder with its missing parents; nothing for an existing one.
+   * @throws {LegacyConflictError} when a part of the path is a file.
+   * @throws {DeveloperError} `leyyo.legacy.sftp.invalid-path`.
+   */
+  async mkdir(path: string): Promise<void> {
+    const file = this._path(path);
+    await this._files('mkdir', async (sftp) => {
+      let relative = '';
+      for (const part of file.relative.split('/')) {
+        relative = this._join(relative, part);
+        const remote = this._remote(relative);
+        const found = await this._lstat(sftp, remote);
+        if (found === undefined) {
+          try {
+            await this._call<undefined>((c) => {
+              sftp.mkdir(remote, (e) => {
+                c(e, undefined);
+              });
+            });
+          } catch (e) {
+            // Made by someone else in the meantime: fine when it is a folder now.
+            if ((await this._lstat(sftp, remote))?.isDirectory() !== true) {
+              throw e;
+            }
+          }
+        } else if (!found.isDirectory()) {
+          throw new LegacyConflictError({ connection: this.name, op: 'mkdir' });
+        }
+      }
+    });
+  }
+
+  /**
+   * Removes an empty folder; nothing for a missing one.
+   * @throws {LegacyConflictError} for a folder that is not empty.
+   * @throws {DeveloperError} `leyyo.legacy.sftp.invalid-path`.
+   */
+  async rmdir(path: string): Promise<void> {
+    const file = this._path(path);
+    await this._files('rmdir', async (sftp) => {
+      try {
+        await this._missing(
+          this._call<undefined>((c) => {
+            sftp.rmdir(file.remote, (e) => {
+              c(e, undefined);
+            });
+          }),
+        );
+      } catch (e) {
+        if (this._isFailure(e) && (await this._lstat(sftp, file.remote)) !== undefined) {
+          throw LegacyConflictError.from(e, { connection: this.name, op: 'rmdir' });
+        }
+        throw e;
+      }
+    });
+  }
+
+  /**
+   * Connects, opens the SFTP channel and checks the root: it exists and is a folder.
+   * @throws {DeveloperError} `leyyo.legacy.sftp.invalid-root`.
+   */
+  protected override async open(): Promise<Client> {
+    const client = await super.open();
+    try {
+      const sftp = await this._channel(client);
+      const root = this._root();
+      if (root !== '') {
+        const stats = await this._call<Stats>((c) => {
+          sftp.stat(root, c);
+        }).catch((e: unknown) => {
+          if (this._isMissing(e)) {
+            return undefined;
+          }
+          throw e;
+        });
+        if (stats?.isDirectory() !== true) {
+          throw new DeveloperError(
+            'leyyo.legacy.sftp.invalid-root',
+            'The root of an SFTP connection is an existing folder on the server',
+            { connection: this.name, root },
+          );
+        }
+      }
+    } catch (e) {
+      await this.shut(client);
+      throw e;
+    }
+    return client;
+  }
+
+  /** `ping` reads the root's attributes over the SFTP channel. */
+  protected override async check(native: Client): Promise<void> {
+    const sftp = await this._channel(native);
+    const root = this._root();
+    await this._call<Stats>((c) => {
+      sftp.stat(root === '' ? '.' : root, c);
+    });
+  }
+
+  protected override reset(): void {
+    this._sftp = undefined;
+  }
+
+  protected override errorClassOf(e: unknown): LegacyErrorClass | undefined {
+    const code = (e as { code?: unknown } | undefined)?.code;
+    if (e instanceof Error && typeof code === 'number') {
+      return STATUSES[code];
+    }
+    return super.errorClassOf(e);
+  }
+
+  /** Runs a file operation on the SFTP channel, within the connection's `timeoutMs`. */
+  private _files<T>(op: string, work: (sftp: SFTPWrapper) => Promise<T>): Promise<T> {
+    return this.run(op, (native) =>
+      this.limit(
+        op,
+        this._channel(native).then((sftp) => work(sftp)),
+      ),
+    );
+  }
+
+  /** The SFTP channel: the open one, or a new one once the connection is up. */
+  private async _channel(native: Client): Promise<SFTPWrapper> {
+    await this.ready(native);
+    if (this._sftp !== undefined) {
+      return this._sftp;
+    }
+    this._opening ??= this._call<SFTPWrapper>((c) => native.sftp(c))
+      .then((sftp) => {
+        sftp.on('close', () => {
+          if (this._sftp === sftp) {
+            this._sftp = undefined;
+          }
+        });
+        this._sftp = sftp;
+        return sftp;
+      })
+      .finally(() => {
+        this._opening = undefined;
+      });
+    return this._opening;
+  }
+
+  /**
+   * Moves the temporary file into place: atomic and overwriting with `posix-rename@openssh.com`,
+   * else the plain rename, which refuses an existing target.
+   */
+  private async _place(
+    sftp: SFTPWrapper,
+    temp: string,
+    remote: string,
+    canOverwrite: boolean,
+  ): Promise<void> {
+    if (canOverwrite) {
+      try {
+        await this._call<undefined>((c) => {
+          sftp.ext_openssh_rename(temp, remote, (e) => {
+            c(e, undefined);
+          });
+        });
+        return;
+      } catch (e) {
+        // ssh2 throws before sending when the server does not offer the extension.
+        if (!(e instanceof Error) || !e.message.startsWith('Server does not support')) {
+          throw e;
+        }
+      }
+      await this._missing(
+        this._call<undefined>((c) => {
+          sftp.unlink(remote, (e) => {
+            c(e, undefined);
+          });
+        }),
+      );
+    }
+    await this._rename(sftp, temp, remote, 'write');
+  }
+
+  /** The plain SFTP rename; a `FAILURE` with an existing target is `LegacyConflictError`. */
+  private async _rename(sftp: SFTPWrapper, from: string, to: string, op: string): Promise<void> {
+    try {
+      await this._call<undefined>((c) => {
+        sftp.rename(from, to, (e) => {
+          c(e, undefined);
+        });
+      });
+    } catch (e) {
+      if (this._isFailure(e) && (await this._lstat(sftp, to)) !== undefined) {
+        throw LegacyConflictError.from(e, { connection: this.name, op });
+      }
+      throw e;
+    }
+  }
+
+  /** The attributes of a path, the link itself; `undefined` when it does not exist. */
+  private async _lstat(sftp: SFTPWrapper, remote: string): Promise<Stats | undefined> {
+    try {
+      return await this._call<Stats>((c) => {
+        sftp.lstat(remote, c);
+      });
+    } catch (e) {
+      if (this._isMissing(e)) {
+        return undefined;
+      }
+      throw e;
+    }
+  }
+
+  /** Waits for an operation; a missing path is fine. */
+  private async _missing(work: Promise<unknown>): Promise<void> {
+    try {
+      await work;
+    } catch (e) {
+      if (!this._isMissing(e)) {
+        throw e;
+      }
+    }
+  }
+
+  private _isMissing(e: unknown): boolean {
+    return (e as { code?: unknown } | undefined)?.code === STATUS_CODE.NO_SUCH_FILE;
+  }
+
+  private _isFailure(e: unknown): boolean {
+    return (e as { code?: unknown } | undefined)?.code === STATUS_CODE.FAILURE;
+  }
+
+  /** Calls a method of ssh2 that takes a callback; its synchronous throw rejects too. */
+  private _call<T>(work: (callback: Callback<T>) => void): Promise<T> {
+    // A synchronous throw of ssh2 in the executor rejects the promise too.
+    return new Promise<T>((resolve, reject) => {
+      work((e, value) => {
+        if (e !== undefined && e !== null) {
+          reject(e);
+        } else {
+          resolve(value);
+        }
+      });
+    });
+  }
+
+  /** The entry of a path from its attributes. */
+  private _entry(path: string, name: string, stats: Stats | ssh2.Attributes): LegacyFileEntry {
+    // A server may leave out any attribute.
+    const { mode, size, mtime } = stats as Partial<ssh2.Attributes>;
+    const type = TYPES[(mode ?? 0) & TYPE_MASK] ?? 'other';
+    return {
+      name,
+      path,
+      type,
+      size: type === 'directory' ? 0 : (size ?? 0),
+      ...(mtime === undefined ? {} : { modifiedAt: new Date(mtime * 1000) }),
+    };
+  }
+
+  /**
+   * A path of the caller: POSIX, relative to the root, without `..`; `''` (the root) only where
+   * `canBeRoot`.
+   * @throws {DeveloperError} `leyyo.legacy.sftp.invalid-path`.
+   */
+  private _path(path: string, canBeRoot = false): FilePath {
+    const parts = path.split('/').filter((i) => i !== '' && i !== '.');
+    if (path.startsWith('/') || parts.includes('..') || (!canBeRoot && parts.length === 0)) {
+      throw new DeveloperError(
+        'leyyo.legacy.sftp.invalid-path',
+        'A path of an SFTP connection is relative to its root, without ..',
+        { connection: this.name, path },
+      );
+    }
+    const relative = parts.join('/');
+    return { relative, remote: this._remote(relative) };
+  }
+
+  /** A relative path on the server: under the root. */
+  private _remote(relative: string): string {
+    const root = this._root();
+    if (root === '') {
+      return relative === '' ? '.' : relative;
+    }
+    return relative === '' ? root : posix.join(root, relative);
+  }
+
+  /** The root without its trailing `/`; `''` for the login folder. */
+  private _root(): string {
+    if (this._rootPath === undefined) {
+      const root = (this.resolved().root ?? '').trim();
+      this._rootPath = root === '/' ? '/' : root.replace(/\/+$/, '');
+    }
+    return this._rootPath;
+  }
+
+  private _join(folder: string, name: string): string {
+    return folder === '' ? name : `${folder}/${name}`;
+  }
+}

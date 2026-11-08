@@ -1,0 +1,7 @@
+{
+  "leyyo.legacy.ldap.LegacyLdapScope": {
+    "base": "The base entry only",
+    "one": "The children of the base entry",
+    "sub": "The base entry and everything below it"
+  }
+}

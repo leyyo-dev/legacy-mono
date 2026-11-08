@@ -1,0 +1,542 @@
+import { finished, type Readable } from 'node:stream';
+import { DeveloperError, logger } from '@leyyo/core';
+import {
+  LegacyAuthenticationError,
+  LegacyBase,
+  LegacyConflictError,
+  LegacyNotFoundError,
+  LegacyQuotaError,
+  LegacyRequestError,
+  LegacySetup,
+  LegacySystemError,
+  LegacyUnavailableError,
+  type LegacyErrorClass,
+  type LegacySettings,
+} from '@leyyo/legacy';
+import {
+  AuthenticationFailure,
+  ImapFlow,
+  type FetchMessageObject,
+  type FetchQueryObject,
+  type ImapFlowOptions,
+  type ListResponse,
+  type Logger,
+  type SearchObject,
+} from 'imapflow';
+import { LegacyImapConfig, type LegacyImapOptions } from './config/imap.config.ts';
+
+/** The keys of imapflow's options that the options of the connection set. */
+const OWN_KEYS = ['host', 'port', 'secure', 'auth', 'connectionTimeout', 'socketTimeout'] as const;
+
+/**
+ * The library's own options of `.native(...)`: imapflow's options (`tls` with a CA or
+ * `rejectUnauthorized`, `doSTARTTLS`, `servername`, a `logger`, `proxy`, IDLE, the limits of a
+ * response). The server, the credentials and the timeouts are the options'. imapflow logs
+ * nothing unless a `logger` is given here.
+ */
+export type LegacyImapNative = Omit<ImapFlowOptions, (typeof OWN_KEYS)[number]>;
+
+/**
+ * The setup of `LegacyImap`: `.configure(...)`, `.native(...)` with imapflow's options,
+ * `.attach()`.
+ */
+export class LegacyImapSetup extends LegacySetup<
+  LegacyImap,
+  LegacyImapOptions,
+  LegacyImapOptions,
+  LegacyImapNative
+> {}
+
+/** What `fetch` reads of each message; the UID always. */
+export type LegacyImapFetchQuery = Pick<
+  FetchQueryObject,
+  'source' | 'envelope' | 'flags' | 'size' | 'internalDate' | 'bodyStructure' | 'headers'
+>;
+
+/** A message as `fetch` gives it: its UID and what the query asked for, as imapflow reads it. */
+export type LegacyImapMessage = FetchMessageObject;
+
+/** A mailbox as `mailboxes` lists it: its path, name, delimiter, flags and special use. */
+export type LegacyImapMailbox = ListResponse;
+
+/** A search of `search`: imapflow's search object (`{ seen: false, from: 'a@b.c', since }`). */
+export type LegacyImapQuery = SearchObject;
+
+const log = logger.named('leyyo.legacy.imap');
+
+/** imapflow's codes of a connection that is lost, slow or cannot be made. */
+const NET_CODES: ReadonlySet<string> = new Set([
+  'NoConnection',
+  'EConnectionClosed',
+  'StateLogout',
+  'ClosedAfterConnectText',
+  'ClosedAfterConnectTLS',
+  'CONNECT_TIMEOUT',
+  'GREETING_TIMEOUT',
+  'UPGRADE_TIMEOUT',
+  'ETIMEOUT',
+  'LockTimeout',
+  'ProxyError',
+  'EPROXY',
+  'ECONNREFUSED',
+  'ECONNRESET',
+  'ECONNABORTED',
+  'ETIMEDOUT',
+  'EHOSTUNREACH',
+  'ENETUNREACH',
+  'ENOTFOUND',
+  'EAI_AGAIN',
+  'EPIPE',
+]);
+
+/** imapflow's codes of a request it refuses before it reaches the server. */
+const REQUEST_CODES: ReadonlySet<string> = new Set([
+  'InvalidSearchQuery',
+  'InvalidSequenceSet',
+  'InvalidMessageContent',
+  'InvalidStringValue',
+  'InvalidTokenValue',
+  'InvalidTextValue',
+  'MissingServerExtension',
+  'NoMailboxSelected',
+]);
+
+/** The response codes of a server (RFC 5530 and RFC 9051), by the error class of the package. */
+const RESPONSE_CODES: Readonly<Record<string, LegacyErrorClass>> = {
+  AUTHENTICATIONFAILED: LegacyAuthenticationError,
+  AUTHORIZATIONFAILED: LegacyAuthenticationError,
+  EXPIRED: LegacyAuthenticationError,
+  PRIVACYREQUIRED: LegacyAuthenticationError,
+  NOPERM: LegacyAuthenticationError,
+  NONEXISTENT: LegacyNotFoundError,
+  TRYCREATE: LegacyNotFoundError,
+  ALREADYEXISTS: LegacyConflictError,
+  INUSE: LegacyConflictError,
+  OVERQUOTA: LegacyQuotaError,
+  LIMIT: LegacyQuotaError,
+  UNAVAILABLE: LegacyUnavailableError,
+  CANNOT: LegacyRequestError,
+  CLIENTBUG: LegacyRequestError,
+  BADCHARSET: LegacyRequestError,
+};
+
+/** The fields imapflow sets on its errors, as far as the mapping reads them. */
+interface FlowError {
+  readonly code?: unknown;
+  readonly serverResponseCode?: unknown;
+  readonly responseStatus?: unknown;
+  readonly authenticationFailed?: unknown;
+  readonly mailboxMissing?: unknown;
+  readonly tlsFailed?: unknown;
+}
+
+/**
+ * A mailbox over IMAP (Exchange, Gmail, Dovecot, any IMAP4rev1 server) on imapflow:
+ * `LegacyImap.create().configure(LEGACY_IMAP_CONFIG).attach()` reads `LEGACY_IMAP_*`,
+ * `.configure({ host, user, password })` takes the options.
+ *
+ * One IMAP connection per instance. imapflow cannot connect a client again, so after the server
+ * dropped the connection the next operation opens a new one and `native` gives it from then on;
+ * the operation that saw the drop fails with `LegacyUnavailableError`. Every operation on a
+ * mailbox holds imapflow's lock of the connection, so operations on different mailboxes run one
+ * after the other. Messages are named by their UID.
+ */
+export class LegacyImap extends LegacyBase<ImapFlow, LegacyImapOptions> {
+  private _flow: ImapFlow | undefined;
+  private _reconnecting: Promise<ImapFlow> | undefined;
+  /** The last error imapflow logged; it reports the failure of some commands only there. */
+  private _failure: Error | undefined;
+
+  /** The setup of an IMAP connection. */
+  static create(name?: string): LegacyImapSetup {
+    return new LegacyImapSetup(
+      name,
+      (settings, n, library) => new LegacyImap(n, settings, library),
+      LegacyImapConfig,
+    );
+  }
+
+  protected constructor(
+    name: string,
+    settings: LegacySettings<LegacyImapOptions, LegacyImapOptions>,
+    library: LegacyImapNative | undefined,
+  ) {
+    super('imap', name, settings, library);
+  }
+
+  /**
+   * imapflow's client of the connection: the one opened last, after a drop the new one.
+   * @throws {DeveloperError} `leyyo.legacy.not-open` before `connect`.
+   */
+  override get native(): ImapFlow {
+    const first = super.native;
+    return this._flow ?? first;
+  }
+
+  /**
+   * The mailboxes of the account.
+   * @throws {LegacyUnavailableError} when the server cannot be reached, and the other error
+   * classes, mapped from the library's error.
+   */
+  mailboxes(): Promise<LegacyImapMailbox[]> {
+    return this.run('mailboxes', async () => {
+      const flow = await this._usable();
+      return flow.list();
+    });
+  }
+
+  /**
+   * The UIDs of the messages of `mailbox` that match `query`, in ascending order; all of them for
+   * `{ all: true }`.
+   * @throws {LegacyNotFoundError} when the mailbox does not exist, and the other error classes,
+   * mapped from the library's error.
+   */
+  search(mailbox: string, query: LegacyImapQuery): Promise<number[]> {
+    return this.run('search', async () => {
+      const flow = await this._usable();
+      return this._locked(flow, mailbox, true, async () => {
+        const uids = await flow.search(query, { uid: true });
+        return Array.isArray(uids) ? uids.sort((a, b) => a - b) : [];
+      });
+    });
+  }
+
+  /**
+   * The messages of `mailbox` with these UIDs, with what `query` asks for (`source` the raw
+   * message, `envelope` the parsed headers, `flags`); a UID without a message is left out.
+   * @throws {LegacyNotFoundError} when the mailbox does not exist, and the other error classes,
+   * mapped from the library's error.
+   */
+  fetch(
+    mailbox: string,
+    uids: readonly number[],
+    query: LegacyImapFetchQuery = { envelope: true, flags: true },
+  ): Promise<LegacyImapMessage[]> {
+    return this.run('fetch', async () => {
+      if (uids.length === 0) {
+        return [];
+      }
+      const flow = await this._usable();
+      return this._locked(flow, mailbox, true, () =>
+        flow.fetchAll([...uids], { ...query, uid: true }, { uid: true }),
+      );
+    });
+  }
+
+  /**
+   * The message `uid` of `mailbox` as a stream: the raw message, or one part of it (`'2'`,
+   * `'1.2'`) decoded from its transfer encoding. The mailbox stays locked until the stream ends,
+   * fails or is destroyed, so always read it to its end or destroy it.
+   * @throws {LegacyNotFoundError} when the mailbox, the message or the part does not exist, and
+   * the other error classes, mapped from the library's error.
+   */
+  download(mailbox: string, uid: number, part?: string): Promise<Readable> {
+    return this.run('download', async () => {
+      const flow = await this._usable();
+      const lock = await flow.getMailboxLock(mailbox, { readOnly: true });
+      let content: Readable | undefined;
+      try {
+        content = (await flow.download(String(uid), part, { uid: true })).content;
+      } catch (e) {
+        lock.release();
+        throw e;
+      }
+      if (content === undefined) {
+        lock.release();
+        throw new LegacyNotFoundError({ connection: this.name, op: 'download' });
+      }
+      finished(content, () => {
+        lock.release();
+      });
+      return content;
+    });
+  }
+
+  /**
+   * Marks the messages of `mailbox` with these UIDs as read (`\Seen`).
+   * @throws {LegacyNotFoundError} when the mailbox does not exist, and the other error classes,
+   * mapped from the library's error.
+   */
+  markSeen(mailbox: string, uids: readonly number[]): Promise<void> {
+    return this._store('mark-seen', mailbox, uids, true);
+  }
+
+  /**
+   * Marks the messages of `mailbox` with these UIDs as unread.
+   * @throws {LegacyNotFoundError} when the mailbox does not exist, and the other error classes,
+   * mapped from the library's error.
+   */
+  markUnseen(mailbox: string, uids: readonly number[]): Promise<void> {
+    return this._store('mark-unseen', mailbox, uids, false);
+  }
+
+  /**
+   * Moves the messages of `mailbox` with these UIDs to `target`. Gives their UIDs in `target`,
+   * old to new, when the server tells them (UIDPLUS); an empty map otherwise.
+   * @throws {LegacyNotFoundError} when one of the mailboxes does not exist, and the other error
+   * classes, mapped from the library's error.
+   */
+  move(
+    mailbox: string,
+    uids: readonly number[],
+    target: string,
+  ): Promise<ReadonlyMap<number, number>> {
+    return this.run('move', async () => {
+      if (uids.length === 0) {
+        return new Map<number, number>();
+      }
+      const flow = await this._usable();
+      return this._locked(flow, mailbox, false, async () => {
+        this._failure = undefined;
+        const moved = await flow.messageMove([...uids], target, { uid: true });
+        if (moved === false) {
+          throw this._refused('move');
+        }
+        return moved.uidMap ?? new Map<number, number>();
+      });
+    });
+  }
+
+  /**
+   * Deletes the messages of `mailbox` with these UIDs for good (`\Deleted` and EXPUNGE).
+   * @throws {LegacyNotFoundError} when the mailbox does not exist, and the other error classes,
+   * mapped from the library's error.
+   */
+  delete(mailbox: string, uids: readonly number[]): Promise<void> {
+    return this.run('delete', async () => {
+      if (uids.length === 0) {
+        return;
+      }
+      const flow = await this._usable();
+      await this._locked(flow, mailbox, false, async () => {
+        this._failure = undefined;
+        if (!(await flow.messageDelete([...uids], { uid: true }))) {
+          throw this._refused('delete');
+        }
+      });
+    });
+  }
+
+  /**
+   * Adds a raw message (RFC 5322 text) to `mailbox`, with its flags (`\Seen`, `\Flagged`). Gives
+   * its UID when the server tells it; `undefined` otherwise.
+   * @throws {LegacyNotFoundError} when the mailbox does not exist, {LegacyQuotaError} when the
+   * account is full, and the other error classes, mapped from the library's error.
+   */
+  append(
+    mailbox: string,
+    raw: string | Uint8Array,
+    flags: readonly string[] = [],
+  ): Promise<number | undefined> {
+    return this.run('append', async () => {
+      const flow = await this._usable();
+      const added = await flow.append(mailbox, raw, [...flags]);
+      return added === false ? undefined : added.uid;
+    });
+  }
+
+  /**
+   * Creates imapflow's client and logs in; the options win over `.native(...)`.
+   * @throws {DeveloperError} `leyyo.legacy.imap.missing-credentials`.
+   */
+  protected async open(): Promise<ImapFlow> {
+    const { password, accessToken } = this.resolved();
+    if (!password && !accessToken) {
+      throw new DeveloperError(
+        'leyyo.legacy.imap.missing-credentials',
+        'An IMAP connection needs a password or an access token',
+        { connection: this.name },
+      );
+    }
+    const library = (this.library ?? {}) as Partial<ImapFlowOptions>;
+    for (const key of OWN_KEYS) {
+      if (library[key] !== undefined) {
+        log.warn(`${key} of .native(...) is overridden by the options`, { connection: this.name });
+      }
+    }
+    if (password && accessToken) {
+      log.warn('The access token of the options wins over the password', {
+        connection: this.name,
+      });
+    }
+    this._flow = await this._connect();
+    return this._flow;
+  }
+
+  protected async shut(native: ImapFlow): Promise<void> {
+    const flows = new Set([native, this._flow]);
+    this._flow = undefined;
+    for (const flow of flows) {
+      if (flow?.usable === true) {
+        await flow.logout();
+      } else {
+        flow?.close();
+      }
+    }
+  }
+
+  protected async check(): Promise<void> {
+    const flow = await this._usable();
+    await flow.noop();
+  }
+
+  protected errorClassOf(e: unknown): LegacyErrorClass | undefined {
+    if (e instanceof AuthenticationFailure) {
+      return LegacyAuthenticationError;
+    }
+    if (!(e instanceof Error)) {
+      return undefined;
+    }
+    const error = e as FlowError;
+    if (error.authenticationFailed === true) {
+      return LegacyAuthenticationError;
+    }
+    if (error.mailboxMissing === true) {
+      return LegacyNotFoundError;
+    }
+    if (typeof error.serverResponseCode === 'string') {
+      const cls = RESPONSE_CODES[error.serverResponseCode.toUpperCase()];
+      if (cls !== undefined) {
+        return cls;
+      }
+    }
+    const code = typeof error.code === 'string' ? error.code : '';
+    if (NET_CODES.has(code) || code.startsWith('ERR_TLS_') || error.tlsFailed === true) {
+      return LegacyUnavailableError;
+    }
+    if (code === 'ETHROTTLE') {
+      return LegacyQuotaError;
+    }
+    if (code === 'NotFound') {
+      return LegacyNotFoundError;
+    }
+    if (REQUEST_CODES.has(code) || error.responseStatus === 'BAD') {
+      return LegacyRequestError;
+    }
+    return undefined;
+  }
+
+  /** Adds or removes `\Seen` on the messages of a mailbox. */
+  private _store(
+    op: string,
+    mailbox: string,
+    uids: readonly number[],
+    isSeen: boolean,
+  ): Promise<void> {
+    return this.run(op, async () => {
+      if (uids.length === 0) {
+        return;
+      }
+      const flow = await this._usable();
+      await this._locked(flow, mailbox, false, async () => {
+        this._failure = undefined;
+        const isDone = isSeen
+          ? await flow.messageFlagsAdd([...uids], ['\\Seen'], { uid: true })
+          : await flow.messageFlagsRemove([...uids], ['\\Seen'], { uid: true });
+        if (!isDone) {
+          throw this._refused(op);
+        }
+      });
+    });
+  }
+
+  /**
+   * The error of a command imapflow answered with `false`: the one it logged (with the server's
+   * response code), or a system error without it.
+   */
+  private _refused(op: string): Error {
+    return this._failure ?? new LegacySystemError({ connection: this.name, op });
+  }
+
+  /**
+   * The logger of imapflow: keeps the error of a failed command, which imapflow reports only in
+   * its log for MOVE, STORE and EXPUNGE, and passes everything on to the logger of `.native(...)`.
+   */
+  private _logger(next: Logger | undefined): Logger {
+    return {
+      debug: (entry: unknown) => next?.debug(entry),
+      info: (entry: unknown) => next?.info(entry),
+      warn: (entry: unknown) => {
+        const err = (entry as { err?: unknown } | undefined)?.err;
+        if (err instanceof Error) {
+          this._failure = err;
+        }
+        next?.warn(entry);
+      },
+      error: (entry: unknown) => next?.error(entry),
+    };
+  }
+
+  /** Runs `work` with `mailbox` selected and locked, read-only when it changes nothing. */
+  private async _locked<T>(
+    flow: ImapFlow,
+    mailbox: string,
+    isReadOnly: boolean,
+    work: () => Promise<T>,
+  ): Promise<T> {
+    const lock = await flow.getMailboxLock(mailbox, isReadOnly ? { readOnly: true } : {});
+    try {
+      return await work();
+    } finally {
+      lock.release();
+    }
+  }
+
+  /**
+   * The client of the connection, connected again when the server dropped it; concurrent
+   * operations wait for one new connection.
+   */
+  private async _usable(): Promise<ImapFlow> {
+    const flow = this._flow;
+    if (flow?.usable === true) {
+      return flow;
+    }
+    this._reconnecting ??= this._connect()
+      .then((next) => {
+        flow?.close();
+        this._flow = next;
+        return next;
+      })
+      .finally(() => {
+        this._reconnecting = undefined;
+      });
+    return this._reconnecting;
+  }
+
+  /** A new client of imapflow from the options and `.native(...)`, connected and logged in. */
+  private async _connect(): Promise<ImapFlow> {
+    const { host, port, secure, user, password, accessToken, connectTimeoutMs, timeoutMs } =
+      this.resolved();
+    const library = (this.library ?? {}) as LegacyImapNative;
+    const isSecure = secure ?? true;
+    const flow = new ImapFlow({
+      ...library,
+      logger: this._logger(library.logger === false ? undefined : library.logger),
+      ...(isSecure ? {} : { doSTARTTLS: library.doSTARTTLS ?? true }),
+      host,
+      port: port ?? (isSecure ? 993 : 143),
+      secure: isSecure,
+      auth: accessToken ? { user, accessToken } : { user, pass: password ?? '' },
+      ...(connectTimeoutMs === undefined ? {} : { connectionTimeout: connectTimeoutMs }),
+      ...(timeoutMs === undefined ? {} : { socketTimeout: timeoutMs }),
+    });
+    // An error of the socket comes with a close; without a listener it would end the process.
+    flow.on('error', (e: unknown) => {
+      log.warn('The IMAP connection failed', { connection: this.name, error: e });
+    });
+    flow.on('close', () => {
+      if (this._flow === flow) {
+        log.warn('The IMAP connection dropped; the next operation connects again', {
+          connection: this.name,
+        });
+      }
+    });
+    try {
+      await flow.connect();
+    } catch (e) {
+      flow.close();
+      throw e;
+    }
+    return flow;
+  }
+}
