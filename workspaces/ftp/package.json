@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/legacy-ftp",
-  "version": "0.1.8",
+  "version": "0.1.9",
   "description": "The FTP driver of the Leyyo legacy base, on basic-ftp: the files of a remote folder over FTP and FTPS, with writes renamed into place",
   "keywords": [
     "leyyo",
