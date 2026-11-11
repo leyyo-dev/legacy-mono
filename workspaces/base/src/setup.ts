@@ -1,5 +1,6 @@
 import {
   attachGuard,
+  connections,
   DeveloperError,
   HookSet,
   sourceSettings,
@@ -53,6 +54,7 @@ export class LegacySetup<D extends LegacyBase, O extends object, C extends objec
   private _native: { readonly value: L } | undefined;
   private _hooks: HookSet<LegacyHook> | undefined;
   private _isUsed = false;
+  private _isOptional = false;
   private _leyyo: LegacySetupLeyyo<D> | undefined;
 
   /**
@@ -99,6 +101,20 @@ export class LegacySetup<D extends LegacyBase, O extends object, C extends objec
     this._assertOpen();
     this._assertOnce(this._native, 'native');
     this._native = { value: options };
+    return this;
+  }
+
+  /**
+   * Makes the connection optional: the application starts without it. When it cannot open, it is
+   * logged once as down and tried again in the background; its operations fail at once with
+   * `LegacyUnavailableError` until it is back. Every connection is required otherwise.
+   * @throws {DeveloperError} `leyyo.legacy.repeated-option`, `leyyo.legacy.attached`.
+   */
+  optional(): this {
+    this._assertOpen();
+    this._assertOnce(this._isOptional ? true : undefined, 'optional');
+    this._isOptional = true;
+    connections.markOptional('legacy', this._name);
     return this;
   }
 

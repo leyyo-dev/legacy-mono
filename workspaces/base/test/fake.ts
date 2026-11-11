@@ -4,6 +4,7 @@ import {
   LegacyConflictError,
   LegacyNotFoundError,
   LegacySetup,
+  LegacyUnavailableError,
   type LegacyErrorClass,
   type LegacyOptions,
   type LegacySettings,
@@ -19,9 +20,9 @@ export interface FakeClient {
 
 /** An error of the fake library, with the kind the fake maps it by. */
 export class FakeLibraryError extends Error {
-  readonly kind: 'missing' | 'exists' | 'other';
+  readonly kind: 'missing' | 'exists' | 'unavailable' | 'other';
 
-  constructor(kind: 'missing' | 'exists' | 'other', message = '') {
+  constructor(kind: 'missing' | 'exists' | 'unavailable' | 'other', message = '') {
     super(message);
     this.kind = kind;
   }
@@ -91,7 +92,9 @@ export class FakeLegacy extends LegacyBase<FakeClient> {
       ? LegacyNotFoundError
       : e.kind === 'exists'
         ? LegacyConflictError
-        : undefined;
+        : e.kind === 'unavailable'
+          ? LegacyUnavailableError
+          : undefined;
   }
 }
 

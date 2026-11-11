@@ -1,4 +1,4 @@
-import { builtin, registry } from '@leyyo/core';
+import { builtin, connections, registry } from '@leyyo/core';
 import type { LegacyBase } from './base.ts';
 import { legacies, type LegacyBaseClass } from './pool.ts';
 
@@ -15,7 +15,12 @@ const injectLegacyDef = builtin('leyyo.legacy.InjectLegacy', () =>
     category: 'di',
     tags: ['legacy'],
     replace: ({ cls, name }) => ({
-      get: (): LegacyBase => (cls === undefined ? legacies.get(name) : legacies.get(cls, name)),
+      get(this: object): LegacyBase {
+        const connection = cls === undefined ? legacies.get(name) : legacies.get(cls, name);
+        // The class that injects it uses it (`usedBy` of /infra/ready).
+        connections.find('legacy', connection.name)?.use(this.constructor.name);
+        return connection;
+      },
     }),
   }),
 );

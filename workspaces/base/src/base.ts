@@ -1,5 +1,6 @@
 import {
   BaseError,
+  connections,
   DeveloperError,
   sourceHookTool,
   sourceSettings,
@@ -290,15 +291,25 @@ export abstract class LegacyBase<
 
   /**
    * Measures an operation for `legacyMetrics`: its count by result and its duration. `run` uses
-   * it; a driver calls it directly only for work that does not need the open client.
+   * it; a driver calls it directly only for work that does not need the open client. While an
+   * optional connection is known to be down it fails at once, and it tells the connection the
+   * result.
    */
   protected async measure<T>(op: LegacyOperation, work: () => Promise<T>): Promise<T> {
+    // The state of an optional connection: down, its operations fail at once (not the ping, which
+    // tells whether it is back, nor the open of the host).
+    const connection = op === 'connect' ? undefined : connections.find('legacy', this.name);
+    if (op !== 'ping') {
+      connection?.assertUp();
+    }
     const startedAt = performance.now();
     try {
       const result = await work();
       legacyMetrics.measured(this.name, op, 'ok', (performance.now() - startedAt) / 1000);
+      connection?.report();
       return result;
     } catch (e) {
+      connection?.report(e);
       legacyMetrics.measured(
         this.name,
         op,

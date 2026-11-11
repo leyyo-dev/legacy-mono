@@ -1,4 +1,12 @@
-import { Injectable, OnBootstrap, OnShutdown, packageGuard } from '@leyyo/core';
+import {
+  connections,
+  Injectable,
+  type Connection,
+  OnBootstrap,
+  OnShutdown,
+  packageGuard,
+} from '@leyyo/core';
+import { LegacyUnavailableError } from './errors.ts';
 import { legacyMetrics } from './metrics.ts';
 import { legacies, type LegacyPoolImpl } from './pool.ts';
 
@@ -17,19 +25,30 @@ const checked = new Set<string>();
 @Injectable()
 export class LegacyHost {
   /**
-   * Opens every attached connection; one that fails stops the start.
-   * @throws {DeveloperError} `leyyo.legacy.not-attached` when a setup was never attached.
+   * Attaches the setups left without `.attach()`, then opens every connection; a required one that
+   * fails stops the start, an optional one (`.optional()`) is tried again in the background.
    */
   @OnBootstrap()
   async connect(): Promise<void> {
     connectionPool.verify();
-    await Promise.all(connectionPool.list().map((d) => d.connect()));
+    await Promise.all(
+      connectionPool.list().map((d) =>
+        connections.open({
+          area: 'legacy',
+          name: d.name,
+          open: () => d.connect(),
+          probe: () => (d.isConnected ? d.ping() : d.connect()),
+          unavailable: () => new LegacyUnavailableError({ connection: d.name, op: 'down' }),
+        }),
+      ),
+    );
     await this._attachInfra();
   }
 
   /** Closes every connection; one that fails to close does not keep the others open. */
   @OnShutdown()
   async close(): Promise<void> {
+    connections.stop('legacy');
     await Promise.allSettled(connectionPool.list().map((d) => d.close()));
   }
 
@@ -47,9 +66,20 @@ export class LegacyHost {
     for (const connection of connectionPool.list()) {
       const name = `legacy-${connection.name}`;
       if (!checked.has(name)) {
-        infra.health.register({ name, critical: false, check: () => connection.ping() });
+        infra.health.register({
+          name,
+          critical: false,
+          ...this._connectionOf(connection.name),
+          check: () => connection.ping(),
+        });
         checked.add(name);
       }
     }
+  }
+
+  /** The state of a connection for its health check, once it was opened. */
+  private _connectionOf(name: string): { connection?: Connection } {
+    const connection = connections.find('legacy', name);
+    return connection === undefined ? {} : { connection };
   }
 }

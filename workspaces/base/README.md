@@ -93,6 +93,21 @@ A hook runs after the work and is never awaited by it; a failing hook is logged 
 never fails `connect` or `close`. Nothing is built while no hook is attached. Only the application
 attaches.
 
+## Optional connections
+
+Every connection is required: one that cannot open at bootstrap stops the start. A connection
+the application can run without says so where it is defined:
+
+```ts
+LegacySftp.named('archive').configure(LegacySftpConfig).optional();
+```
+
+When it cannot open, it is logged once as down (`connections` of `@leyyo/core`) and tried again
+in the background; its operations fail at once with `LegacyUnavailableError` until it is back,
+logged once too. An operation that fails with `LegacyUnavailableError` (or
+`LegacyAuthenticationError`) marks it down the same way. Its health check shows
+`required: false`, and `usedBy` lists the classes that inject it (`@InjectLegacy`).
+
 ## Health and metrics
 
 When the application has imported `@leyyo/app-infra`, `LegacyHost` gives every connection a

@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/legacy-sftp",
-  "version": "0.1.9",
+  "version": "0.1.10",
   "description": "The SFTP driver of the Leyyo legacy base, on ssh2: the files of a remote folder over SSH, with atomic writes",
   "keywords": [
     "leyyo",
@@ -56,12 +56,12 @@
     "x:type": "tsc --noEmit"
   },
   "peerDependencies": {
-    "@leyyo/core": "^4.1.108",
+    "@leyyo/core": "^4.1.188",
     "@leyyo/legacy": "^0.1.0",
     "@leyyo/legacy-ssh": "^0.1.0"
   },
   "devDependencies": {
-    "@leyyo/core": "^4.1.108",
+    "@leyyo/core": "^4.1.188",
     "@leyyo/legacy": "*",
     "@leyyo/legacy-ssh": "*"
   }
