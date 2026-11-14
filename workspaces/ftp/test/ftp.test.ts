@@ -3,6 +3,7 @@ import { Readable } from 'node:stream';
 import { text } from 'node:stream/consumers';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { config, ConfigLoadError, envSource, ServiceUnavailableError } from '@leyyo/core';
+import { testTool } from '@leyyo/core/testing';
 import {
   legacies,
   LegacyAuthenticationError,
@@ -19,17 +20,17 @@ import { basicFtp, LEGACY_FTP_CONFIG, LegacyFtp, type LegacyFtpOptions } from '@
 // The server tests run when LEGACY_FTP_HOST is set (my-ftp: 127.0.0.1, port 2121, yelmer), with
 // _PORT, _USER, _PASSWORD, _SECURITY and _ROOT as the server needs; skipped otherwise. They work
 // in a folder of their own below the root, which they create and remove.
-const env = (key: string): string | undefined => process.env[`LEGACY_FTP_${key}`];
-const host = env('HOST');
-const port = env('PORT');
-const security = env('SECURITY') as LegacyFtpOptions['security'];
+const env = testTool.envOf('LEGACY_FTP');
+const host = env['host'];
+const port = env['port'];
+const security = env['security'] as LegacyFtpOptions['security'];
 const base: LegacyFtpOptions = {
   host: host ?? 'localhost',
   ...(port === undefined ? {} : { port: Number(port) }),
-  user: env('USER'),
-  password: env('PASSWORD'),
+  user: env['user'],
+  password: env['password'],
   security,
-  root: env('ROOT'),
+  root: env['root'],
 };
 const scope = `leyyo-ftp-${String(process.pid)}`;
 const scoped: LegacyFtpOptions = {

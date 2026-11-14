@@ -3,7 +3,8 @@ import { join } from 'node:path';
 import { Readable } from 'node:stream';
 import { text } from 'node:stream/consumers';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import { config, DeveloperError, envSource } from '@leyyo/core';
+import { config, envSource } from '@leyyo/core';
+import { testTool } from '@leyyo/core/testing';
 import {
   LegacyAuthenticationError,
   LegacyConflictError,
@@ -25,22 +26,8 @@ import {
 // The server suite runs when LEGACY_SFTP_HOST is set (the my-openssh container: localhost, port
 // 2222, user yelmer, root leyyo-sftp), with _PORT, _USER, _PASSWORD and _ROOT; skipped otherwise.
 // The fake server of the SSH driver's tests runs the same suite always.
-const host = process.env['LEGACY_SFTP_HOST'];
-const env = (key: string): string | undefined => process.env[`LEGACY_SFTP_${key}`];
-
-/** The error a promise rejects with, or `undefined`. */
-async function errorOf(promise: Promise<unknown>): Promise<unknown> {
-  return promise.then(
-    () => undefined,
-    (e: unknown) => e,
-  );
-}
-
-/** The key of a developer error a promise rejects with, or `undefined`. */
-async function codeOf(promise: Promise<unknown>): Promise<string | undefined> {
-  const error = await errorOf(promise);
-  return error instanceof DeveloperError ? error.code : undefined;
-}
+const env = testTool.envOf('LEGACY_SFTP');
+const host = env['host'];
 
 /** An SFTP error of ssh2: its message and its status code. */
 function statusError(code: number): Error {
@@ -99,7 +86,9 @@ function filesSuite(id: number, attach: (name: string) => LegacySftp, root: stri
       await sftp.write(at('o.txt'), 'one');
       await sftp.write(at('o.txt'), 'two');
       expect(Buffer.from(await sftp.read(at('o.txt'))).toString()).toBe('two');
-      const error = await errorOf(sftp.write(at('o.txt'), 'three', { canOverwrite: false }));
+      const error = await testTool.rejectionOf(
+        sftp.write(at('o.txt'), 'three', { canOverwrite: false }),
+      );
       expect(error).toBeInstanceOf(LegacyConflictError);
       expect((error as LegacyConflictError).params).toMatchObject({ op: 'write' });
       expect(Buffer.from(await sftp.read(at('o.txt'))).toString()).toBe('two');
@@ -172,7 +161,7 @@ function filesSuite(id: number, attach: (name: string) => LegacySftp, root: stri
       await expect(sftp.read('a/../../b')).rejects.toThrow(LegacyRequestError);
       await expect(sftp.write('', 'x')).rejects.toThrow(LegacyRequestError);
       await expect(sftp.remove('./')).rejects.toThrow(LegacyRequestError);
-      const error = await errorOf(sftp.read('/etc/passwd'));
+      const error = await testTool.rejectionOf(sftp.read('/etc/passwd'));
       expect((error as LegacyRequestError).params).toMatchObject({
         op: 'read',
         path: '/etc/passwd',
@@ -182,13 +171,13 @@ function filesSuite(id: number, attach: (name: string) => LegacySftp, root: stri
 }
 
 describe.skipIf(host === undefined)('[2] SFTP server', () => {
-  const root = env('ROOT') ?? 'leyyo-sftp';
+  const root = env['root'] ?? 'leyyo-sftp';
   const options: LegacySftpOptions = {
     host: host ?? 'localhost',
-    port: Number(env('PORT') ?? '22'),
-    user: env('USER') ?? 'yelmer',
-    password: env('PASSWORD'),
-    hostFingerprint: env('HOST_FINGERPRINT'),
+    port: Number(env['port'] ?? '22'),
+    user: env['user'] ?? 'yelmer',
+    password: env['password'],
+    hostFingerprint: env['hostFingerprint'],
     root,
   };
   filesSuite(2, (name) => LegacySftp.create(name).configure(options).attach(), root);
@@ -234,10 +223,12 @@ describe('[3] fake SFTP server', () => {
 
     it('[3.2.2] the root is an existing folder', async () => {
       const missing = LegacySftp.create('missing').configure(optionsOf('none')).attach();
-      expect(await codeOf(missing.connect())).toBe('leyyo.legacy.sftp.invalid-root');
+      expect(await testTool.rejectionCodeOf(missing.connect())).toBe(
+        'leyyo.legacy.sftp.invalid-root',
+      );
       expect(missing.isConnected).toBe(false);
       const file = LegacySftp.create('file').configure(optionsOf('plain.txt')).attach();
-      expect(await codeOf(file.connect())).toBe('leyyo.legacy.sftp.invalid-root');
+      expect(await testTool.rejectionCodeOf(file.connect())).toBe('leyyo.legacy.sftp.invalid-root');
     });
 
     it('[3.2.3] nothing runs before connect', async () => {
@@ -258,7 +249,9 @@ describe('[3] fake SFTP server', () => {
         .attach();
       await sftp.connect();
       const results = await Promise.all(
-        Array.from({ length: 5 }, () => errorOf(sftp.write('slow.txt', 'x'.repeat(1_000_000)))),
+        Array.from({ length: 5 }, () =>
+          testTool.rejectionOf(sftp.write('slow.txt', 'x'.repeat(1_000_000))),
+        ),
       );
       expect(results.some((r) => r instanceof LegacyTimeoutError)).toBe(true);
       await sftp.close();
@@ -301,7 +294,7 @@ describe('[3] fake SFTP server', () => {
       // A body that gives one chunk and then never ends, as a stalled upload would.
       const body = new Readable({ read: () => undefined });
       body.push('partial');
-      const error = await errorOf(sftp.write('stalled.txt', body));
+      const error = await testTool.rejectionOf(sftp.write('stalled.txt', body));
       expect(error).toBeInstanceOf(LegacyTimeoutError);
       expect((error as LegacyTimeoutError).params).toMatchObject({ op: 'write' });
       await vi.waitFor(async () => {
@@ -310,7 +303,7 @@ describe('[3] fake SFTP server', () => {
       });
       expect(body.destroyed).toBe(true);
       // Nothing is moved into place later.
-      await new Promise((resolve) => setTimeout(resolve, 100));
+      await testTool.settle(100);
       expect(await sftp.exists('stalled.txt')).toBe(false);
       await sftp.close();
     });

@@ -47,6 +47,12 @@ package's `src/fqn.ts` (`FQN.of('X')`, prefix `leyyo.legacy`), made with `leyyo 
 - Vitest; tests live in each package's `test/` folder as `*.test.ts`, with hierarchical ids
   (`[1.1.2] ...`).
 - Test runs are quiet: test workers write nothing to stdout (`vitest.setup.ts`).
+- The shared helpers come from `@leyyo/core/testing` (`testTool`: config sources, `codeOf`,
+  `rejectionOf`, `settle`, a recording transport, `envOf` for the keys of a server suite) and
+  `@leyyo/test` (`guardSuite` for every `guard.test.ts`, `dataSourceContractSuite` for the
+  contract of the area in `workspaces/base/test/contract.test.ts`, `testKit.tempFolder` for the
+  folder of the fake SSH server); they are dev dependencies of the root. The contract runs through
+  the fake driver of the base (`test/fake.ts`); the pool's `$testReset` also forgets the health checks the host registered.
 - Each driver has tests without a server (setup, config, error mapping) and an in-process server
   where its library has one (ssh2's `Server` for SSH and SFTP, `soap.listen` for SOAP). The suites
   against a real server run when the driver's own keys are set (`dsr.7.1`) and are skipped

@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Socket } from 'node:net';
 import { config, DeveloperError, envSource } from '@leyyo/core';
+import { testTool } from '@leyyo/core/testing';
 import {
   LegacyAuthenticationError,
   LegacyConflictError,
@@ -17,13 +18,13 @@ import { LEGACY_LDAP_CONFIG, LegacyLdap, ldapts, type LegacyLdapOptions } from '
 // The server tests run when LEGACY_LDAP_URL is set (my-ldap, lldap: ldap://127.0.0.1:3890), with
 // _BIND_DN, _PASSWORD and _BASE_DN of the catalog's "Env" block; skipped otherwise. They need the
 // test user `ali` (password Fener77!!) of the container's bootstrap.
-const env = (key: string): string | undefined => process.env[`LEGACY_LDAP_${key}`];
-const url = env('URL');
+const env = testTool.envOf('LEGACY_LDAP');
+const url = env['url'];
 const server: LegacyLdapOptions = {
   url: url ?? 'ldap://127.0.0.1:3890',
-  bindDn: env('BIND_DN'),
-  password: env('PASSWORD'),
-  baseDn: env('BASE_DN'),
+  bindDn: env['bindDn'],
+  password: env['password'],
+  baseDn: env['baseDn'],
 };
 const people = `ou=people,${server.baseDn ?? ''}`;
 

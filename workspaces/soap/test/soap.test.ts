@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { config, ConfigLoadError, DeveloperError, envSource } from '@leyyo/core';
 import type { BaseError } from '@leyyo/core';
+import { testTool } from '@leyyo/core/testing';
 import {
   LegacyAuthenticationError,
   LegacyNotFoundError,
@@ -16,14 +17,6 @@ import { LEGACY_SOAP_CONFIG, LegacySoap } from '@leyyo/legacy-soap';
 import { EchoServer, PASSWORD, USER, WSDL_FILE } from './echo-server.ts';
 
 const BROKEN_WSDL = new URL('fixtures/broken.wsdl', import.meta.url).pathname;
-
-/** The error a promise rejects with, or `undefined`. */
-async function errorOf(promise: Promise<unknown>): Promise<unknown> {
-  return promise.then(
-    () => undefined,
-    (e: unknown) => e,
-  );
-}
 
 /** An error of the soap library carrying a SOAP Fault and the HTTP status of the answer. */
 function faultError(fault: Record<string, unknown>, status = 500): Error {
@@ -49,7 +42,7 @@ describe('[3.1] without a server', () => {
   it('[3.1.1] basic and ws-security without a user stop connect', async () => {
     for (const security of ['basic', 'ws-security'] as const) {
       const db = LegacySoap.create(security).configure({ wsdlUrl: WSDL_FILE, security }).attach();
-      const error = await errorOf(db.connect());
+      const error = await testTool.rejectionOf(db.connect());
       expect(error).toBeInstanceOf(DeveloperError);
       expect((error as DeveloperError).code).toBe('leyyo.legacy.soap.missing-user');
       expect(db.isConnected).toBe(false);
@@ -62,7 +55,7 @@ describe('[3.1] without a server', () => {
       .attach();
     await expect(missing.connect()).rejects.toThrow(LegacyNotFoundError);
     const broken = LegacySoap.create('broken').configure({ wsdlUrl: BROKEN_WSDL }).attach();
-    const error = await errorOf(broken.connect());
+    const error = await testTool.rejectionOf(broken.connect());
     expect(error).toBeInstanceOf(LegacySystemError);
     expect((error as BaseError).params).toMatchObject({ connection: 'broken', op: 'connect' });
   });
@@ -284,7 +277,7 @@ describe('[3.2] on a SOAP server in the process', () => {
   it('[3.2.2] without an endpoint the calls go to the address of the WSDL', async () => {
     const db = LegacySoap.create().configure({ wsdlUrl: WSDL_FILE }).attach();
     await db.connect();
-    const error = await errorOf(db.call('Echo', { text: 'x' }));
+    const error = await testTool.rejectionOf(db.call('Echo', { text: 'x' }));
     expect(error).toBeInstanceOf(LegacyUnavailableError);
     expect((error as BaseError).params).toMatchObject({ connection: 'main', op: 'call' });
     await expect(db.ping()).rejects.toThrow(LegacyUnavailableError);
@@ -303,14 +296,14 @@ describe('[3.2] on a SOAP server in the process', () => {
       .configure({ wsdlUrl: WSDL_FILE, endpoint: `${server.url}/echo` })
       .attach();
     await db.connect();
-    const client = await errorOf(db.call('ClientFault', { text: 'x' }));
+    const client = await testTool.rejectionOf(db.call('ClientFault', { text: 'x' }));
     expect(client).toBeInstanceOf(LegacyRequestError);
     expect((client as BaseError).params).toMatchObject({
       op: 'call',
       faultCode: 'soap:Client',
       faultString: 'The text is wrong',
     });
-    const system = await errorOf(db.call('ServerFault', { text: 'x' }));
+    const system = await testTool.rejectionOf(db.call('ServerFault', { text: 'x' }));
     expect(system).toBeInstanceOf(LegacySystemError);
     expect((system as BaseError).params).toMatchObject({
       faultCode: 'soap:Server',
@@ -334,7 +327,7 @@ describe('[3.2] on a SOAP server in the process', () => {
     const refused = LegacySoap.create('refused')
       .configure({ wsdlUrl: `${server.url}/secure?wsdl`, endpoint: `${server.url}/secure` })
       .attach();
-    const error = await errorOf(refused.connect());
+    const error = await testTool.rejectionOf(refused.connect());
     expect(error).toBeInstanceOf(LegacyAuthenticationError);
     expect((error as BaseError).params).toMatchObject({ op: 'connect', status: 401 });
     const wrong = LegacySoap.create('wrong')
@@ -376,7 +369,7 @@ describe('[3.2] on a SOAP server in the process', () => {
       })
       .attach();
     await wrong.connect();
-    const error = await errorOf(wrong.call('Secure', { text: 'w' }));
+    const error = await testTool.rejectionOf(wrong.call('Secure', { text: 'w' }));
     expect(error).toBeInstanceOf(LegacyAuthenticationError);
     expect((error as BaseError).params).toMatchObject({ faultCode: 'wsse:FailedAuthentication' });
   });
@@ -440,7 +433,7 @@ describe('[3.2] on a SOAP server in the process', () => {
       .attach();
     await db.connect();
     for (const operation of ['Missing', 'describe']) {
-      const error = await errorOf(db.call(operation, {}));
+      const error = await testTool.rejectionOf(db.call(operation, {}));
       expect((error as DeveloperError).code).toBe('leyyo.legacy.soap.unknown-operation');
     }
   });

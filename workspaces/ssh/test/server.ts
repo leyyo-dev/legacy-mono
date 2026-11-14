@@ -4,10 +4,9 @@
 import { spawn } from 'node:child_process';
 import { createHash, timingSafeEqual } from 'node:crypto';
 import * as fs from 'node:fs';
-import { mkdtemp, rm } from 'node:fs/promises';
 import type { AddressInfo } from 'node:net';
-import { tmpdir } from 'node:os';
 import * as path from 'node:path';
+import { testKit } from '@leyyo/test';
 import {
   Server,
   utils,
@@ -45,7 +44,8 @@ export interface FakeSshServer {
 
 /** Starts a fake server on a free port of localhost. */
 export async function startFakeSshServer(): Promise<FakeSshServer> {
-  const folder = await mkdtemp(path.join(tmpdir(), 'leyyo-ssh-'));
+  const temp = testKit.tempFolder();
+  const folder = temp.path;
   const hostKey = keyPair();
   const userKey = keyPair();
   const userPublic = parse(userKey.public);
@@ -118,7 +118,7 @@ export async function startFakeSshServer(): Promise<FakeSshServer> {
           resolve();
         }),
       );
-      await rm(folder, { recursive: true, force: true });
+      temp.remove();
     },
   };
 }

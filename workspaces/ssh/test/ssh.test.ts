@@ -2,6 +2,7 @@ import { createReadStream } from 'node:fs';
 import { Readable } from 'node:stream';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { config, DeveloperError, envSource, sourceHookTool, type SourceOpened } from '@leyyo/core';
+import { testTool } from '@leyyo/core/testing';
 import {
   LegacyAuthenticationError,
   LegacyQuotaError,
@@ -17,16 +18,8 @@ import { FAKE_PASSWORD, FAKE_USER, startFakeSshServer, type FakeSshServer } from
 // The server suite runs when LEGACY_SSH_HOST is set (the my-openssh container: localhost, port
 // 2222, user yelmer), with _PORT, _USER and _PASSWORD; skipped otherwise. The fake server of
 // ./server.ts runs the same suite always.
-const host = process.env['LEGACY_SSH_HOST'];
-const env = (key: string): string | undefined => process.env[`LEGACY_SSH_${key}`];
-
-/** The error a promise rejects with, or `undefined`. */
-async function errorOf(promise: Promise<unknown>): Promise<unknown> {
-  return promise.then(
-    () => undefined,
-    (e: unknown) => e,
-  );
-}
+const env = testTool.envOf('LEGACY_SSH');
+const host = env['host'];
 
 /** An error of ssh2 with its own fields. */
 function sshError(message: string, fields: Record<string, unknown>): Error {
@@ -81,7 +74,7 @@ function execSuite(id: number, attach: (name: string) => LegacySsh): void {
     });
 
     it(`[${String(id)}.1.5] a command longer than its timeout fails; the connection stays`, async () => {
-      const error = await errorOf(ssh.exec('sleep 5', { timeoutMs: 200 }));
+      const error = await testTool.rejectionOf(ssh.exec('sleep 5', { timeoutMs: 200 }));
       expect(error).toBeInstanceOf(LegacyTimeoutError);
       expect(error).not.toBeInstanceOf(LegacyUnavailableError);
       expect((error as LegacyTimeoutError).params).toMatchObject({ op: 'exec' });
@@ -102,10 +95,10 @@ function execSuite(id: number, attach: (name: string) => LegacySsh): void {
 describe.skipIf(host === undefined)('[2] SSH server', () => {
   const options: LegacySshOptions = {
     host: host ?? 'localhost',
-    port: Number(env('PORT') ?? '22'),
-    user: env('USER') ?? 'yelmer',
-    password: env('PASSWORD'),
-    hostFingerprint: env('HOST_FINGERPRINT'),
+    port: Number(env['port'] ?? '22'),
+    user: env['user'] ?? 'yelmer',
+    password: env['password'],
+    hostFingerprint: env['hostFingerprint'],
   };
   execSuite(2, (name) => LegacySsh.create(name).configure(options).attach());
 
@@ -167,7 +160,7 @@ describe('[3] fake SSH server', () => {
       const ssh = LegacySsh.create('wrong')
         .configure({ ...optionsOf(), password: 'wrong' })
         .attach();
-      const error = await errorOf(ssh.connect());
+      const error = await testTool.rejectionOf(ssh.connect());
       expect(error).toBeInstanceOf(LegacyAuthenticationError);
       expect((error as LegacyAuthenticationError).params).toMatchObject({
         connection: 'wrong',
@@ -189,7 +182,7 @@ describe('[3] fake SSH server', () => {
       const ssh = LegacySsh.create('unverified')
         .configure({ ...optionsOf(), hostFingerprint: undefined })
         .attach();
-      const error = await errorOf(ssh.connect());
+      const error = await testTool.rejectionOf(ssh.connect());
       expect(error).toBeInstanceOf(DeveloperError);
       expect((error as DeveloperError).code).toBe('leyyo.legacy.ssh.missing-host-fingerprint');
       expect(ssh.isConnected).toBe(false);
@@ -197,7 +190,7 @@ describe('[3] fake SSH server', () => {
       const unchecked = LegacySsh.create('unchecked')
         .configure({ ...optionsOf(), hostFingerprint: undefined, isHostKeyUnchecked: true })
         .attach();
-      const refused = await errorOf(unchecked.connect());
+      const refused = await testTool.rejectionOf(unchecked.connect());
       expect((refused as DeveloperError).code).toBe('leyyo.legacy.ssh.host-key-unchecked');
     });
 
@@ -220,7 +213,7 @@ describe('[3] fake SSH server', () => {
     it('[3.2.8] an environment variable of exec has a variable name', async () => {
       const ssh = LegacySsh.create('env').configure(optionsOf()).attach();
       await ssh.connect();
-      const error = await errorOf(ssh.exec('true', { env: { 'A-B': 'x' } }));
+      const error = await testTool.rejectionOf(ssh.exec('true', { env: { 'A-B': 'x' } }));
       expect(error).toBeInstanceOf(LegacyRequestError);
       expect((error as LegacyRequestError).params).toMatchObject({ op: 'exec', key: 'A-B' });
       await ssh.close();
@@ -247,7 +240,7 @@ describe('[3] fake SSH server', () => {
       const ssh = LegacySsh.create('stdin').configure(optionsOf()).attach();
       await ssh.connect();
       const missing = createReadStream('/leyyo-missing-folder/stdin.txt');
-      const error = await errorOf(ssh.exec('cat', { stdin: missing }));
+      const error = await testTool.rejectionOf(ssh.exec('cat', { stdin: missing }));
       expect(error).toBeInstanceOf(LegacySystemError);
       expect((error as LegacySystemError).params).toMatchObject({ op: 'exec' });
       expect((await ssh.exec('echo ok')).stdout).toBe('ok\n');
@@ -257,7 +250,7 @@ describe('[3] fake SSH server', () => {
     it('[3.2.11] output over maxOutputBytes stops the command', async () => {
       const ssh = LegacySsh.create('output').configure(optionsOf()).attach();
       await ssh.connect();
-      const error = await errorOf(
+      const error = await testTool.rejectionOf(
         ssh.exec('while :; do echo 0123456789; done', { maxOutputBytes: 10_000 }),
       );
       expect(error).toBeInstanceOf(LegacyQuotaError);
@@ -278,12 +271,12 @@ describe('[3] fake SSH server', () => {
       await vi.waitFor(() => {
         expect(server.connections).toBe(0);
       });
-      await new Promise((resolve) => setTimeout(resolve, 50));
+      await testTool.settle(50);
       const before = server.logins;
       // A close that cannot stop the connect on its way (ssh2's destroy skips a socket it does not
       // see as writable): the connect must end itself once it is ready.
       vi.spyOn(client, 'destroy').mockReturnValue(client);
-      const pending = errorOf(ssh.exec('echo late'));
+      const pending = testTool.rejectionOf(ssh.exec('echo late'));
       await ssh.close();
       expect(await pending).toBeInstanceOf(LegacyUnavailableError);
       expect(server.logins).toBe(before + 1);
@@ -407,7 +400,7 @@ describe('[4.3] hooks', () => {
       .attach();
     await ssh.connect();
     await ssh.close();
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    await testTool.settle();
     expect(opened[0]).toMatchObject({
       area: 'legacy',
       tech: 'ssh',

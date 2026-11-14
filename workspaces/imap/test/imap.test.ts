@@ -1,6 +1,7 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { text } from 'node:stream/consumers';
 import { config, DeveloperError, envSource } from '@leyyo/core';
+import { testTool } from '@leyyo/core/testing';
 import {
   LegacyAuthenticationError,
   LegacyConflictError,
@@ -23,14 +24,14 @@ import {
 // _SECURE=true, or 3143 with _SECURE=false), with _PORT, _SECURE, _USER and _PASSWORD of the
 // catalog's "Env" block; skipped otherwise. GreenMail's certificate is self-signed and its port
 // 3143 offers no STARTTLS, so the tests relax both through .native(...).
-const env = (key: string): string | undefined => process.env[`LEGACY_IMAP_${key}`];
-const host = env('HOST');
+const env = testTool.envOf('LEGACY_IMAP');
+const host = env['host'];
 const server: LegacyImapOptions = {
   host: host ?? '127.0.0.1',
-  port: Number(env('PORT') ?? '3993'),
-  secure: env('SECURE') !== 'false',
-  user: env('USER') ?? 'yelmer',
-  password: env('PASSWORD'),
+  port: Number(env['port'] ?? '3993'),
+  secure: env['secure'] !== 'false',
+  user: env['user'] ?? 'yelmer',
+  password: env['password'],
 };
 const relaxed = { tls: { rejectUnauthorized: false }, doSTARTTLS: false } as const;
 
@@ -168,7 +169,7 @@ describe('[1.1] IMAP without a server', () => {
     const db = LegacyImap.create('late').configure(offline).attach();
     await db.connect();
     // The client never really connected, so it is not usable: the operation connects again.
-    const pending = db.mailboxes().catch((e: unknown) => e);
+    const pending = testTool.rejectionOf(db.mailboxes());
     await vi.waitFor(() => {
       expect(release).toBeTypeOf('function');
     });

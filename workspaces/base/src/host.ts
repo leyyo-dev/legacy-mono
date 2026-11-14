@@ -8,13 +8,10 @@ import {
 } from '@leyyo/core';
 import { LegacyUnavailableError } from './errors.ts';
 import { legacyMetrics } from './metrics.ts';
-import { legacies, type LegacyPoolImpl } from './pool.ts';
+import { healthChecks, legacies, type LegacyPoolImpl } from './pool.ts';
 
 // The pool with the methods the package uses itself.
 const connectionPool = legacies as LegacyPoolImpl;
-
-// Names of the health checks registered so far; a check is registered once per process.
-const checked = new Set<string>();
 
 /**
  * Puts the legacy connections into the lifecycle: they open at bootstrap and close at shutdown.
@@ -65,14 +62,14 @@ export class LegacyHost {
     legacyMetrics.attach(infra.metrics);
     for (const connection of connectionPool.list()) {
       const name = `legacy-${connection.name}`;
-      if (!checked.has(name)) {
+      if (!healthChecks.has(name)) {
         infra.health.register({
           name,
           critical: false,
           ...this._connectionOf(connection.name),
           check: () => connection.ping(),
         });
-        checked.add(name);
+        healthChecks.add(name);
       }
     }
   }

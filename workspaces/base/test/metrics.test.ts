@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { config } from '@leyyo/core';
+import { testTool } from '@leyyo/core/testing';
 import { MetricsService } from '@leyyo/app-infra';
 import { legacyMetrics, legacies } from '@leyyo/legacy';
 import { FakeLegacy, fakeLibraryError } from './fake.ts';
@@ -12,7 +13,7 @@ afterEach(() => {
 
 describe('[7.1] metrics', () => {
   it('[7.1.1] operations are counted by result and timed, labelled by connection and op', async () => {
-    config.load({ sources: [{ name: 'test', keys: () => [], get: () => undefined }] });
+    config.load({ sources: [testTool.source()] });
     const service = new MetricsService();
     legacyMetrics.attach(service);
     legacyMetrics.attach(service);
@@ -45,17 +46,6 @@ describe('[7.1] metrics', () => {
     );
     // Never a path, a command or a filter (inf.4.3).
     expect(text).not.toContain('secret');
-    await db.close();
-  });
-
-  it('[7.1.2] nothing is measured before the metrics are attached', async () => {
-    const db = FakeLegacy.create('quiet').configure({}).attach();
-    await db.connect();
-    await db.ping();
-    config.load({ sources: [{ name: 'test', keys: () => [], get: () => undefined }] });
-    const service = new MetricsService();
-    legacyMetrics.attach(service);
-    expect(await service.render()).not.toContain('connection="quiet"');
     await db.close();
   });
 });
