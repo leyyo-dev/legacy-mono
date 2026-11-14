@@ -46,8 +46,8 @@ export interface FakeSshServer {
 /** Starts a fake server on a free port of localhost. */
 export async function startFakeSshServer(): Promise<FakeSshServer> {
   const folder = await mkdtemp(path.join(tmpdir(), 'leyyo-ssh-'));
-  const hostKey = utils.generateKeyPairSync('ed25519');
-  const userKey = utils.generateKeyPairSync('ed25519');
+  const hostKey = keyPair();
+  const userKey = keyPair();
   const userPublic = parse(userKey.public);
   const hostPublic = parse(hostKey.public).getPublicSSH();
   const fingerprint = `SHA256:${createHash('sha256').update(hostPublic).digest('base64').replace(/=+$/, '')}`;
@@ -121,6 +121,25 @@ export async function startFakeSshServer(): Promise<FakeSshServer> {
       await rm(folder, { recursive: true, force: true });
     },
   };
+}
+
+/**
+ * A new ed25519 key pair that ssh2 can read back. Now and then ssh2 writes a key its own parser
+ * refuses ("Malformed OpenSSH public key"), so a pair is made again until both halves parse.
+ */
+function keyPair(): { private: string; public: string } {
+  for (let attempt = 1; ; attempt++) {
+    const pair = utils.generateKeyPairSync('ed25519');
+    const refused = [pair.public, pair.private]
+      .map((k) => utils.parseKey(k))
+      .find((k): k is Error => k instanceof Error);
+    if (refused === undefined) {
+      return pair;
+    }
+    if (attempt === 20) {
+      throw refused;
+    }
+  }
 }
 
 function parse(key: string): ParsedKey {

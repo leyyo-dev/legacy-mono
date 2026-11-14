@@ -111,6 +111,7 @@ const RESULT_CODES: Readonly<Record<number, LegacyErrorClass>> = {
   // An answer of the server to one operation: the connection is up, so never unavailable.
   51: LegacyTimeoutError, // busy
   52: LegacyTimeoutError, // unavailable
+  // The server will not do it by its own policy: not the caller's input, not over by retrying (500).
   53: LegacySystemError, // unwillingToPerform
   64: LegacyRequestError, // namingViolation
   65: LegacyRequestError, // objectClassViolation

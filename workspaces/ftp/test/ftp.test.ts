@@ -2,7 +2,7 @@ import { createServer, type Server, type Socket } from 'node:net';
 import { Readable } from 'node:stream';
 import { text } from 'node:stream/consumers';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import { config, ConfigLoadError, envSource } from '@leyyo/core';
+import { config, ConfigLoadError, envSource, ServiceUnavailableError } from '@leyyo/core';
 import {
   legacies,
   LegacyAuthenticationError,
@@ -11,6 +11,7 @@ import {
   LegacyQuotaError,
   LegacyRequestError,
   LegacySystemError,
+  LegacyTimeoutError,
   LegacyUnavailableError,
 } from '@leyyo/legacy';
 import { basicFtp, LEGACY_FTP_CONFIG, LegacyFtp, type LegacyFtpOptions } from '@leyyo/legacy-ftp';
@@ -252,8 +253,8 @@ describe('[3.1] FTP without a server', () => {
       [reply(530), LegacyAuthenticationError],
       [reply(550), LegacyNotFoundError],
       [reply(421), LegacyUnavailableError],
-      [reply(425), LegacyUnavailableError],
-      [reply(426), LegacyUnavailableError],
+      [reply(425), LegacyTimeoutError],
+      [reply(426), LegacyTimeoutError],
       [reply(452), LegacyQuotaError],
       [reply(552), LegacyQuotaError],
       [reply(501), LegacyRequestError],
@@ -316,6 +317,17 @@ describe('[3.1] FTP without a server', () => {
       op: 'read',
       path: '/etc/passwd',
     });
+  });
+
+  it('[3.1.7] a failed data connection (425, 426) fails that transfer only; 421 marks the connection down', () => {
+    const ftp = LegacyFtp.create('data').configure({ host: 'localhost' }).attach();
+    const reply = (code: number): Error => new basicFtp.FTPError({ code, message: String(code) });
+    for (const code of [425, 426]) {
+      const mapped = ftp.mapError(reply(code));
+      expect(mapped, String(code)).toBeInstanceOf(LegacyTimeoutError);
+      expect(mapped, String(code)).not.toBeInstanceOf(ServiceUnavailableError);
+    }
+    expect(ftp.mapError(reply(421))).toBeInstanceOf(LegacyUnavailableError);
   });
 });
 

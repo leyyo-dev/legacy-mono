@@ -89,7 +89,9 @@ client options (`allowSeparateTransferHost`, `maxListingBytes`). The options win
 
 The FTP reply codes give the error class: 530 and 532 `LegacyAuthenticationError`; 550
 `LegacyNotFoundError` (the driver tells a conflict on `mkdir`, `rename`, `remove` and `rmdir` by
-looking); 421, 425, 426, a refused or dropped socket and a timeout `LegacyUnavailableError`; 452
+looking); 421, a refused or dropped socket and a timeout `LegacyUnavailableError`, the only ones
+that mark the connection down; 425 and 426 (a data connection of one transfer failed, the control
+connection is up) `LegacyTimeoutError`; 452
 and 552 `LegacyQuotaError`; 501, 502, 504 and 553 `LegacyRequestError`; anything else (a TLS
 certificate the client does not trust, too) `LegacySystemError`.
 

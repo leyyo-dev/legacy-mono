@@ -9,6 +9,7 @@ import {
   LegacyQuotaError,
   LegacyRequestError,
   LegacySetup,
+  LegacyTimeoutError,
   LegacyUnavailableError,
   type LegacyErrorClass,
   type LegacyFileBody,
@@ -50,8 +51,10 @@ const log = logger.named('leyyo.legacy.ftp');
 /** The error classes of the FTP reply codes. */
 const CODES: Readonly<Partial<Record<number, LegacyErrorClass>>> = {
   421: LegacyUnavailableError, // service not available, closing the control connection
-  425: LegacyUnavailableError, // cannot open the data connection
-  426: LegacyUnavailableError, // connection closed, transfer aborted
+  // A data connection of one transfer failed; the control connection is up, so that operation
+  // fails (504, retrying may help) and the connection is not marked down.
+  425: LegacyTimeoutError, // cannot open the data connection
+  426: LegacyTimeoutError, // data connection closed, transfer aborted
   452: LegacyQuotaError, // insufficient storage
   501: LegacyRequestError, // syntax error in the arguments
   502: LegacyRequestError, // command not implemented
