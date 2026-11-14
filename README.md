@@ -24,7 +24,7 @@
 
 Legacy systems of the Leyyo platform for Node.js: SFTP, SSH, FTP, LDAP, SOAP and IMAP connections for the DI layer
 
-Workspaces (all share one version):
+Workspaces (each versions on its own):
 
 - `workspaces/base`: `@leyyo/legacy`, the base: lifecycle, pool, setup, errors, the shared file types.
 - `workspaces/ssh`: `@leyyo/legacy-ssh`, commands on a remote shell (`ssh2`).
