@@ -59,7 +59,7 @@ LegacySoap.create('kps') // LEGACY_SOAP_KPS_* with the config, or the options:
 ```
 
 What only code gives (no environment variable carries it) goes into the options next to them:
-`headers` (HTTP headers of every request) and `soapHeaders` (SOAP headers of every call: XML as
+`headers` (HTTP headers of the requests to the WSDL's and the service's origin, below) and `soapHeaders` (SOAP headers of every call: XML as
 text, or an object turned into XML).
 
 `.native(...)` takes the client options of the soap library (`forceSoap12Headers`, `wsdl_options`,
@@ -77,8 +77,12 @@ LegacySoap.create('bank')
 ```
 
 Every request of a connection goes through one HTTP client of the driver, which the soap library
-uses for the WSDL (and the schemas it imports) as well as for the calls: the headers, the
-`Authorization` of `basic`, the agent of `tls` (or `httpsAgent`) and the timeout reach all of them.
+uses for the WSDL (and the schemas it imports) as well as for the calls: the agent of `tls` (or
+`httpsAgent`) and the timeout reach all of them. The `headers` and the `Authorization` of `basic`
+go only to the origin (scheme, host and port) of `wsdlUrl` and to that of the service (`endpoint`,
+else the address in the WSDL), never to a schema imported from another host. After an `https`
+WSDL they never go over plain `http`: a plain `http` service then gets its calls without them, and
+a warning is logged.
 
 ## Operations
 
@@ -111,8 +115,8 @@ kps.native; // the Client of the soap library
 | a Fault of the server (`Server`, `Receiver`)                         | `LegacySystemError`         |
 | a WS-Security Fault (`wsse:FailedAuthentication`, ...), HTTP 401/403 | `LegacyAuthenticationError` |
 | HTTP 404 (a wrong endpoint), a missing local WSDL                    | `LegacyNotFoundError`       |
-| HTTP 429                                                             | `LegacyQuotaError`          |
-| HTTP 502/503/504, a refused or dropped connection, a timeout         | `LegacyUnavailableError`    |
+| HTTP 408/429/504, a call over its timeout                            | `LegacyTimeoutError`        |
+| HTTP 502/503, a refused or dropped connection                        | `LegacyUnavailableError`    |
 | a WSDL that does not parse, any other failure                        | `LegacySystemError`         |
 
 The params carry `connection`, `op`, the `faultCode`, `faultSubcode` (SOAP 1.2) and `faultString`

@@ -15,6 +15,7 @@ export {
   LegacyQuotaError,
   LegacyRequestError,
   LegacySystemError,
+  LegacyTimeoutError,
   LegacyUnavailableError,
   type LegacyErrorClass,
 } from './errors.ts';

@@ -86,8 +86,11 @@ const isValid = user !== undefined && (await ldap.authenticate(user.dn, password
 
 The errors of the server are mapped by their result code: 49 and the other credential and right
 codes to `LegacyAuthenticationError`, 32 to `LegacyNotFoundError`, 68 to `LegacyConflictError`,
-51, 52 and 53 to `LegacyUnavailableError`, 4 and 11 to `LegacyQuotaError`, 87, 34, 21 and the
-other request codes to `LegacyRequestError`; a lost connection is `LegacyUnavailableError`.
+3 (time limit), 51 (busy) and 52 (unavailable) and a request over `timeoutMs` to
+`LegacyTimeoutError`, 53 (unwilling to perform) to `LegacySystemError`, 4 and 11 to
+`LegacyQuotaError`, 87, 34, 21 and the other request codes to `LegacyRequestError`; only a lost or
+refused connection is `LegacyUnavailableError`, so an answer to one operation never takes the
+connection down.
 
 <!-- lists:start -->
 

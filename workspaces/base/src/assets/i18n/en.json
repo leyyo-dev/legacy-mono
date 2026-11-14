@@ -1,7 +1,8 @@
 {
   "leyyo.legacy.error": {
     "LegacyUnavailableError": "Legacy system {{connection}} is unavailable ({{op}})",
-    "LegacyAuthenticationError": "Legacy system {{connection}} refused the credentials ({{op}})",
+    "LegacyAuthenticationError": "Legacy system {{connection}} refused the credentials or the rights ({{op}})",
+    "LegacyTimeoutError": "Legacy system {{connection}} did not finish the operation in time ({{op}})",
     "LegacyNotFoundError": "Legacy system {{connection}} has no such item ({{op}})",
     "LegacyConflictError": "Legacy system {{connection}} refused the operation: the item exists or is in use ({{op}})",
     "LegacyQuotaError": "Legacy system {{connection}} refused the operation: a limit was reached ({{op}})",

@@ -3,24 +3,42 @@ import {
   BaseError,
   ConflictError,
   ErrorDef,
+  GatewayTimeoutError,
   NotFoundError,
   ServiceUnavailableError,
   TooManyRequestsError,
 } from '@leyyo/core';
 
-/** The legacy system cannot be reached: a refused or dropped connection, a timeout. */
+/**
+ * The legacy system cannot be reached: a refused or dropped connection, a connect that timed out.
+ * The only class that marks an optional connection down (503).
+ */
 @ErrorDef({
   message: 'Legacy system {{connection}} is unavailable ({{op}})',
   fqn: 'leyyo.legacy.LegacyUnavailableError',
 })
 export class LegacyUnavailableError extends ServiceUnavailableError {}
 
-/** The legacy system refused the credentials or the rights of the connection. */
+/**
+ * The legacy system refused the credentials or the rights of the connection (a permission denied
+ * on one operation too): a problem of the setup (500), not of the connection, so it never marks
+ * the connection down.
+ */
 @ErrorDef({
-  message: 'Legacy system {{connection}} refused the credentials ({{op}})',
+  message: 'Legacy system {{connection}} refused the credentials or the rights ({{op}})',
   fqn: 'leyyo.legacy.LegacyAuthenticationError',
 })
-export class LegacyAuthenticationError extends ServiceUnavailableError {}
+export class LegacyAuthenticationError extends BaseError {}
+
+/**
+ * One operation ran out of time, or the legacy system answered it with busy, throttled or
+ * unavailable for now; retrying later may help (504). The connection stays up.
+ */
+@ErrorDef({
+  message: 'Legacy system {{connection}} did not finish the operation in time ({{op}})',
+  fqn: 'leyyo.legacy.LegacyTimeoutError',
+})
+export class LegacyTimeoutError extends GatewayTimeoutError {}
 
 /** What the operation names does not exist: a file, a folder, an entry, a mailbox, a message. */
 @ErrorDef({
@@ -65,6 +83,7 @@ export class LegacySystemError extends BaseError {}
 export type LegacyErrorClass =
   | typeof LegacyUnavailableError
   | typeof LegacyAuthenticationError
+  | typeof LegacyTimeoutError
   | typeof LegacyNotFoundError
   | typeof LegacyConflictError
   | typeof LegacyQuotaError

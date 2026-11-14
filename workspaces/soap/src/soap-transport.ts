@@ -1,10 +1,18 @@
 import type { Agent } from 'node:https';
 import { HttpClient, type IExOptions, type IHeaders, type IOptions } from 'soap';
 
-/** What a `SoapTransport` adds to every request. */
+/** What a `SoapTransport` adds to the requests. */
 export interface SoapTransportSettings {
-  /** HTTP headers of every request (the options' headers, the `Authorization` of Basic). */
+  /**
+   * HTTP headers (the options' headers, the `Authorization` of Basic), sent only to a trusted
+   * origin: that of the WSDL's address and, once `trust` names it, that of the service.
+   */
   readonly headers: Readonly<Record<string, string>>;
+  /**
+   * The address of the WSDL; its origin (scheme, host, port) is trusted. When it is `https`, no
+   * plain `http` origin is ever trusted. A local file trusts nothing.
+   */
+  readonly wsdlUrl: string;
   /** The agent of `https` requests: the client certificate of mutual TLS; Node's when missing. */
   readonly httpsAgent: Agent | undefined;
   /** How long a request may take when it gives no time of its own. */
@@ -23,17 +31,36 @@ type SoapCallback = (error: unknown, response?: SoapResponse, body?: unknown) =>
 
 /**
  * The HTTP client of one SOAP connection: the soap library's own client with the connection's
- * headers, agent and timeout on every request. The library uses it for the WSDL (and the schemas
- * it imports) as well as for the calls, so the client certificate and the credentials reach both;
- * the health check sends its `HEAD` through it too.
+ * agent and timeout on every request, and its headers on those to a trusted origin. The library
+ * uses it for the WSDL (and the schemas it imports) as well as for the calls, so the client
+ * certificate reaches both; the credentials and the headers reach only the WSDL's origin and the
+ * service's, never a schema of another host. The health check sends its `HEAD` through it too.
  */
 export class SoapTransport extends HttpClient {
   private readonly _settings: SoapTransportSettings;
+  private readonly _origins = new Set<string>();
+  private readonly _isSecureOnly: boolean;
 
-  /** Takes the library's options (its `request`, its encoding) and what to add to each request. */
+  /** Takes the library's options (its `request`, its encoding) and what to add to the requests. */
   constructor(options: IOptions, settings: SoapTransportSettings) {
     super(options);
     this._settings = settings;
+    this._isSecureOnly = URL.parse(settings.wsdlUrl)?.protocol === 'https:';
+    this.trust(settings.wsdlUrl);
+  }
+
+  /**
+   * Trusts the origin of an address, the service's: the headers go to it too. A plain `http`
+   * address after an `https` WSDL, and anything but `http` and `https`, is not trusted.
+   * @returns whether the origin is trusted now.
+   */
+  trust(url: string): boolean {
+    const origin = this._originOf(url);
+    if (origin === undefined) {
+      return false;
+    }
+    this._origins.add(origin);
+    return true;
   }
 
   /** A request of the library; a download (no body) other than 200 ends with `downloadError`. */
@@ -53,7 +80,13 @@ export class SoapTransport extends HttpClient {
             return callback(error, response, body);
           }
         : callback;
-    return super.request(rurl, data, done, this._headers(exheaders), this._options(exoptions));
+    return super.request(
+      rurl,
+      data,
+      done,
+      this._headers(rurl, exheaders),
+      this._options(exoptions),
+    );
   }
 
   /** A streamed request of the library (`stream: true` of `.native(...)`). */
@@ -63,7 +96,12 @@ export class SoapTransport extends HttpClient {
     exheaders?: IHeaders,
     exoptions?: IExOptions,
   ): ReturnType<HttpClient['requestStream']> {
-    return super.requestStream(rurl, data, this._headers(exheaders), this._options(exoptions));
+    return super.requestStream(
+      rurl,
+      data,
+      this._headers(rurl, exheaders),
+      this._options(exoptions),
+    );
   }
 
   /**
@@ -81,15 +119,35 @@ export class SoapTransport extends HttpClient {
       url,
       null,
       () => undefined,
-      this._headers(undefined),
+      this._headers(url, undefined),
       options,
     );
     return response.status;
   }
 
-  /** The connection's headers, under those of the library (`Content-Type`, `SOAPAction`). */
-  private _headers(given: IHeaders | undefined): IHeaders {
-    return { ...this._settings.headers, ...given };
+  /**
+   * The connection's headers, under those of the library (`Content-Type`, `SOAPAction`), for a
+   * trusted origin; the library's alone for any other.
+   */
+  private _headers(url: string, given: IHeaders | undefined): IHeaders {
+    const origin = this._originOf(url);
+    const isTrusted = origin !== undefined && this._origins.has(origin);
+    return isTrusted ? { ...this._settings.headers, ...given } : { ...given };
+  }
+
+  /**
+   * The origin of an `http` or `https` address; `undefined` for any other, and for plain `http`
+   * after an `https` WSDL.
+   */
+  private _originOf(url: string): string | undefined {
+    const parsed = URL.parse(url);
+    if (parsed === null || (parsed.protocol !== 'https:' && parsed.protocol !== 'http:')) {
+      return undefined;
+    }
+    if (this._isSecureOnly && parsed.protocol === 'http:') {
+      return undefined;
+    }
+    return parsed.origin;
   }
 
   /** The agent and the timeout, unless the request gives its own. */

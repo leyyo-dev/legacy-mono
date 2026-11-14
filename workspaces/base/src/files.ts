@@ -30,7 +30,11 @@ export interface LegacyWriteOptions {
   readonly canOverwrite?: boolean;
 }
 
-/** The calls every file transfer driver has, so code can move between SFTP and FTP. */
+/**
+ * The calls every file transfer driver has, so code can move between SFTP and FTP. Every path is
+ * a POSIX path relative to the driver's `root`; an absolute path (a leading `/`), a path with `..`
+ * or the root where an item is needed is refused with `LegacyRequestError` by every driver.
+ */
 export interface LegacyFiles {
   /** The entries of a folder (`''` for the root), in name order. */
   list(path?: string): Promise<LegacyFileEntry[]>;

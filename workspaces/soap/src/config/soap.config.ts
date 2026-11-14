@@ -1,4 +1,4 @@
-import { Config, Field, Secret } from '@leyyo/core';
+import { Config, Field, Sealed, Secret } from '@leyyo/core';
 import type { LegacyOptions } from '@leyyo/legacy';
 import type { LegacySoapPasswordType } from '../legacy-soap-password-type.ts';
 import type { LegacySoapSecurity } from '../legacy-soap-security.ts';
@@ -48,17 +48,19 @@ export interface LegacySoapOptions extends LegacySoapConf {
 @Config(LEGACY_SOAP_CONFIG, { prefix: 'LEGACY_SOAP', onDemand: true })
 export class LegacySoapConfig implements LegacySoapConf {
   /** `LEGACY_SOAP_WSDL_URL`: the WSDL, an `http(s)` URL or the path of a local file. */
-  @Field('text') wsdlUrl!: string;
+  @Field('text') @Sealed() wsdlUrl!: string;
   /** `LEGACY_SOAP_ENDPOINT`: the address of the service, instead of the WSDL's. */
-  @Field('text | undefined') endpoint: string | undefined;
+  @Field('text | undefined') @Sealed() endpoint: string | undefined;
   /** `LEGACY_SOAP_SECURITY`: `none`, `basic` or `ws-security`. */
-  @Field('leyyo.legacy.soap.LegacySoapSecurity') security: LegacySoapSecurity = 'none';
+  @Field('leyyo.legacy.soap.LegacySoapSecurity') @Sealed() security: LegacySoapSecurity = 'none';
   /** `LEGACY_SOAP_USER`: the user of `basic` and `ws-security`. */
-  @Field('text | undefined') user: string | undefined;
+  @Field('text | undefined') @Sealed() user: string | undefined;
   /** `LEGACY_SOAP_PASSWORD`: the password of `basic` and `ws-security`. */
-  @Field('text | undefined') @Secret() password: string | undefined;
+  @Field('text | undefined') @Secret() @Sealed() password: string | undefined;
   /** `LEGACY_SOAP_PASSWORD_TYPE`: how `ws-security` sends the password, `text` or `digest`. */
-  @Field('leyyo.legacy.soap.LegacySoapPasswordType') passwordType: LegacySoapPasswordType = 'text';
+  @Field('leyyo.legacy.soap.LegacySoapPasswordType')
+  @Sealed()
+  passwordType: LegacySoapPasswordType = 'text';
   /** `LEGACY_SOAP_CONNECT_TIMEOUT_MS`: how long loading the WSDL and the health check may take. */
   @Field('integer | undefined') connectTimeoutMs: number | undefined;
   /** `LEGACY_SOAP_TIMEOUT_MS`: how long one call may take. */

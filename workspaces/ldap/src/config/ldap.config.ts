@@ -1,4 +1,4 @@
-import { Config, Field, Secret } from '@leyyo/core';
+import { Config, Field, Sealed, Secret } from '@leyyo/core';
 import type { LegacyOptions } from '@leyyo/legacy';
 
 /** The FQN of `LegacyLdapConfig`, its token in `.configure(...)`. */
@@ -32,15 +32,15 @@ export interface LegacyLdapOptions extends LegacyOptions {
 @Config(LEGACY_LDAP_CONFIG, { prefix: 'LEGACY_LDAP', onDemand: true })
 export class LegacyLdapConfig implements LegacyLdapOptions {
   /** `LEGACY_LDAP_URL`: the server, `ldap://` or `ldaps://`. */
-  @Field('text') url!: string;
+  @Field('text') @Sealed() url!: string;
   /** `LEGACY_LDAP_BIND_DN`: the DN of the service account; anonymous when missing. */
-  @Field('text | undefined') bindDn: string | undefined;
+  @Field('text | undefined') @Sealed() bindDn: string | undefined;
   /** `LEGACY_LDAP_PASSWORD`: the password of the service account. */
-  @Field('text | undefined') @Secret() password: string | undefined;
+  @Field('text | undefined') @Secret() @Sealed() password: string | undefined;
   /** `LEGACY_LDAP_BASE_DN`: where searches start when they name no base. */
-  @Field('text | undefined') baseDn: string | undefined;
+  @Field('text | undefined') @Sealed() baseDn: string | undefined;
   /** `LEGACY_LDAP_START_TLS`: whether an `ldap://` connection is upgraded with StartTLS. */
-  @Field('boolean | undefined') startTls: boolean | undefined;
+  @Field('boolean | undefined') @Sealed() startTls: boolean | undefined;
   /** `LEGACY_LDAP_CONNECT_TIMEOUT_MS`: how long connecting may take; no limit when missing. */
   @Field('integer | undefined') connectTimeoutMs: number | undefined;
   /** `LEGACY_LDAP_TIMEOUT_MS`: how long one operation may take; no limit when missing. */

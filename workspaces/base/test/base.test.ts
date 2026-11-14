@@ -10,7 +10,7 @@ import {
   legacies,
   type LegacyBase,
 } from '@leyyo/legacy';
-import { FakeLegacy, FakeLibraryError, OtherLegacy } from './fake.ts';
+import { FakeLegacy, fakeLibraryError, OtherLegacy } from './fake.ts';
 
 /** The key of a developer error, or `undefined` for anything else. */
 function codeOf(call: () => unknown): string | undefined {
@@ -110,7 +110,7 @@ describe('[3.3] host', () => {
 
   it('[3.3.3] a connection that cannot open stops the bootstrap with a mapped error', async () => {
     const legacy = FakeLegacy.create('broken').configure({}).attach();
-    legacy.failOpen = new FakeLibraryError('other', 'refused');
+    legacy.failOpen = fakeLibraryError('other', 'refused');
     const error = await errorOf(new LegacyHost().connect());
     expect(error).toBeInstanceOf(LegacySystemError);
     expect((error as LegacySystemError).params).toMatchObject({
@@ -134,9 +134,9 @@ describe('[3.4] operations', () => {
     const legacy = FakeLegacy.create().configure({}).attach();
     await legacy.connect();
     const cases: [Error, unknown][] = [
-      [new FakeLibraryError('missing'), LegacyNotFoundError],
-      [new FakeLibraryError('exists'), LegacyConflictError],
-      [new FakeLibraryError('other'), LegacySystemError],
+      [fakeLibraryError('missing'), LegacyNotFoundError],
+      [fakeLibraryError('exists'), LegacyConflictError],
+      [fakeLibraryError('other'), LegacySystemError],
     ];
     for (const [error, cls] of cases) {
       legacy.native.next = error;

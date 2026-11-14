@@ -6,9 +6,9 @@ import type { BaseError } from '@leyyo/core';
 import {
   LegacyAuthenticationError,
   LegacyNotFoundError,
-  LegacyQuotaError,
   LegacyRequestError,
   LegacySystemError,
+  LegacyTimeoutError,
   LegacyUnavailableError,
   legacies,
 } from '@leyyo/legacy';
@@ -84,13 +84,13 @@ describe('[3.1] without a server', () => {
       [faultError({ faultcode: 'soap:Server' }, 401), LegacyAuthenticationError],
       [Object.assign(new Error('x'), { response: { status: 403 } }), LegacyAuthenticationError],
       [Object.assign(new Error('x'), { response: { status: 404 } }), LegacyNotFoundError],
-      [Object.assign(new Error('x'), { response: { status: 429 } }), LegacyQuotaError],
+      [Object.assign(new Error('x'), { response: { status: 429 } }), LegacyTimeoutError],
       [Object.assign(new Error('x'), { response: { status: 502 } }), LegacyUnavailableError],
       [Object.assign(new Error('x'), { response: { status: 503 } }), LegacyUnavailableError],
-      [Object.assign(new Error('x'), { response: { status: 504 } }), LegacyUnavailableError],
+      [Object.assign(new Error('x'), { response: { status: 504 } }), LegacyTimeoutError],
       [Object.assign(new Error('x'), { response: { status: 500 } }), LegacySystemError],
       [Object.assign(new Error('x'), { code: 'ECONNREFUSED' }), LegacyUnavailableError],
-      [Object.assign(new Error('x'), { code: 'ECONNABORTED' }), LegacyUnavailableError],
+      [Object.assign(new Error('x'), { code: 'ECONNABORTED' }), LegacyTimeoutError],
       [Object.assign(new Error('x'), { code: 'ETIMEDOUT' }), LegacyUnavailableError],
       [new Error('Cannot parse response'), LegacySystemError],
     ];
@@ -178,6 +178,73 @@ describe('[3.1] without a server', () => {
     expect(agents[1]).toBeInstanceOf(Agent);
     expect(agents[1]).not.toBe(agent);
     agent.destroy();
+  });
+
+  it('[3.1.7] credentials and headers go only to the origins of the WSDL and the service', async () => {
+    const schema =
+      '<xsd:schema xmlns:xsd="http://www.w3.org/2001/XMLSchema" targetNamespace="http://leyyo.test/extra">' +
+      '<xsd:element name="Extra" type="xsd:string"/></xsd:schema>';
+    const wsdl = readFileSync(WSDL_FILE, 'utf8').replace(
+      '<xsd:complexType name="Text">',
+      '<xsd:import namespace="http://leyyo.test/extra" schemaLocation="http://schemas.other.example/extra.xsd"/>' +
+        '<xsd:complexType name="Text">',
+    );
+    const sent: Record<string, unknown>[] = [];
+    const request = (options: Record<string, unknown>): Promise<unknown> => {
+      sent.push(options);
+      const url = String(options['url']);
+      const data = url.endsWith('.xsd')
+        ? schema
+        : options['method'] === 'GET'
+          ? wsdl
+          : '<soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/"><soap:Body>' +
+            '<EchoResponse xmlns="http://leyyo.test/echo"><text>hi</text></EchoResponse>' +
+            '</soap:Body></soap:Envelope>';
+      return Promise.resolve({ status: 200, headers: {}, data, config: options });
+    };
+    const headersOf = (part: string): Record<string, unknown> =>
+      (sent.find((o) => String(o['url']).includes(part))?.['headers'] ?? {}) as Record<
+        string,
+        unknown
+      >;
+    const db = LegacySoap.create('origins')
+      .configure({
+        wsdlUrl: 'https://soap.example/echo?wsdl',
+        endpoint: 'https://api.example/echo',
+        headers: { 'Api-Key': 'k1' },
+        security: 'basic',
+        user: USER,
+        password: PASSWORD,
+      })
+      .native({ request: request as never })
+      .attach();
+    await db.connect();
+    await db.call('Echo', { text: 'hi' });
+    expect(headersOf('soap.example/echo')).toMatchObject({ 'Api-Key': 'k1' });
+    expect(headersOf('soap.example/echo')['Authorization']).toMatch(/^Basic /);
+    expect(sent.map((o) => String(o['url']))).toContain('http://schemas.other.example/extra.xsd');
+    expect(headersOf('extra.xsd')).not.toHaveProperty('Api-Key');
+    expect(headersOf('extra.xsd')).not.toHaveProperty('Authorization');
+    expect(headersOf('api.example/echo')).toMatchObject({ 'Api-Key': 'k1' });
+    expect(headersOf('api.example/echo')['Authorization']).toMatch(/^Basic /);
+    // A plain http service after an https WSDL never gets them.
+    sent.length = 0;
+    const plain = LegacySoap.create('plain')
+      .configure({
+        wsdlUrl: 'https://soap.example/echo?wsdl',
+        endpoint: 'http://soap.example/echo',
+        headers: { 'Api-Key': 'k1' },
+        security: 'basic',
+        user: USER,
+        password: PASSWORD,
+      })
+      .native({ request: request as never })
+      .attach();
+    await plain.connect();
+    await plain.call('Echo', { text: 'hi' });
+    const call = sent.find((o) => o['method'] === 'POST')?.['headers'] ?? {};
+    expect(call).not.toHaveProperty('Api-Key');
+    expect(call).not.toHaveProperty('Authorization');
   });
 });
 
@@ -314,12 +381,12 @@ describe('[3.2] on a SOAP server in the process', () => {
     expect((error as BaseError).params).toMatchObject({ faultCode: 'wsse:FailedAuthentication' });
   });
 
-  it('[3.2.7] a call that takes too long is unavailable', async () => {
+  it('[3.2.7] a call that takes too long fails with LegacyTimeoutError', async () => {
     const db = LegacySoap.create()
       .configure({ wsdlUrl: WSDL_FILE, endpoint: `${server.url}/echo`, timeoutMs: 50 })
       .attach();
     await db.connect();
-    await expect(db.call('Slow', { text: 's' })).rejects.toThrow(LegacyUnavailableError);
+    await expect(db.call('Slow', { text: 's' })).rejects.toThrow(LegacyTimeoutError);
     const answer = await db.call<EchoResult>('Slow', { text: 's' }, { timeoutMs: 2000 });
     expect(answer.result.text).toBe('s');
   });
@@ -327,10 +394,10 @@ describe('[3.2] on a SOAP server in the process', () => {
   it('[3.2.8] maps the HTTP status of an answer without a fault', async () => {
     const cases: [number, typeof BaseError][] = [
       [404, LegacyNotFoundError],
-      [429, LegacyQuotaError],
+      [429, LegacyTimeoutError],
       [502, LegacyUnavailableError],
       [503, LegacyUnavailableError],
-      [504, LegacyUnavailableError],
+      [504, LegacyTimeoutError],
     ];
     for (const [status, cls] of cases) {
       const db = LegacySoap.create(`status-${String(status)}`)

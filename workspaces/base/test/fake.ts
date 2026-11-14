@@ -1,9 +1,11 @@
 import type { HookSet } from '@leyyo/core';
 import {
+  LegacyAuthenticationError,
   LegacyBase,
   LegacyConflictError,
   LegacyNotFoundError,
   LegacySetup,
+  LegacyTimeoutError,
   LegacyUnavailableError,
   type LegacyErrorClass,
   type LegacyOptions,
@@ -18,14 +20,20 @@ export interface FakeClient {
   isClosed: boolean;
 }
 
-/** An error of the fake library, with the kind the fake maps it by. */
-export class FakeLibraryError extends Error {
-  readonly kind: 'missing' | 'exists' | 'unavailable' | 'other';
+/** The kinds of the fake library's errors. */
+type FakeKind = 'missing' | 'exists' | 'unavailable' | 'auth' | 'timeout' | 'other';
 
-  constructor(kind: 'missing' | 'exists' | 'unavailable' | 'other', message = '') {
-    super(message);
-    this.kind = kind;
-  }
+/** An error of the fake library, with the kind the fake maps it by. */
+export type FakeLibraryError = Error & { readonly fakeKind: FakeKind };
+
+/** A new error of the fake library (tests may create native errors, never extend them). */
+export function fakeLibraryError(kind: FakeKind, message = ''): FakeLibraryError {
+  return Object.assign(new Error(message), { fakeKind: kind });
+}
+
+/** Whether `e` is an error of the fake library. */
+function isFakeLibraryError(e: unknown): e is FakeLibraryError {
+  return e instanceof Error && 'fakeKind' in e;
 }
 
 /** The setup of `FakeLegacy`: `.configure({})`, `.attach()`. */
@@ -85,16 +93,20 @@ export class FakeLegacy extends LegacyBase<FakeClient> {
   }
 
   protected errorClassOf(e: unknown): LegacyErrorClass | undefined {
-    if (!(e instanceof FakeLibraryError)) {
+    if (!isFakeLibraryError(e)) {
       return undefined;
     }
-    return e.kind === 'missing'
+    return e.fakeKind === 'missing'
       ? LegacyNotFoundError
-      : e.kind === 'exists'
+      : e.fakeKind === 'exists'
         ? LegacyConflictError
-        : e.kind === 'unavailable'
+        : e.fakeKind === 'unavailable'
           ? LegacyUnavailableError
-          : undefined;
+          : e.fakeKind === 'auth'
+            ? LegacyAuthenticationError
+            : e.fakeKind === 'timeout'
+              ? LegacyTimeoutError
+              : undefined;
   }
 }
 

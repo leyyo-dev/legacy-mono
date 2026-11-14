@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { PassThrough, Readable, Writable } from 'node:stream';
-import { DeveloperError, logger, type HookSet } from '@leyyo/core';
+import { logger, type HookSet } from '@leyyo/core';
 import {
   LegacyAuthenticationError,
   LegacyBase,
@@ -63,19 +63,6 @@ const CODES: Readonly<Partial<Record<number, LegacyErrorClass>>> = {
   553: LegacyRequestError, // file name not allowed
 };
 
-/** The codes of Node's socket errors that mean the server cannot be reached. */
-const NET_CODES = new Set([
-  'ECONNREFUSED',
-  'ECONNRESET',
-  'ECONNABORTED',
-  'ETIMEDOUT',
-  'EHOSTUNREACH',
-  'ENETUNREACH',
-  'ENOTFOUND',
-  'EAI_AGAIN',
-  'EPIPE',
-]);
-
 /** basic-ftp's own errors of a lost or timed out connection; they carry no code. */
 const DROPPED =
   /^(Timeout \(|Server closed connection unexpectedly|Client is closed|User closed client|Socket closed due to)/;
@@ -100,6 +87,8 @@ const ROOT_ENTRY: LegacyFileEntry = { name: '', path: '', type: 'directory', siz
  * operation; the operation that saw the drop fails with `LegacyUnavailableError`. Transfers are
  * always passive. `write` uploads into a temporary name next to the file and renames it into
  * place. A stream of `readStream` holds the connection until it is read to its end or destroyed.
+ * Paths are relative to `root`: an absolute path (a leading `/`) or one with `..` is refused with
+ * `LegacyRequestError`, thrown by the call itself.
  */
 export class LegacyFtp extends LegacyBase<Client, LegacyFtpOptions> implements LegacyFiles {
   private readonly _library: LegacyFtpNative;
@@ -130,7 +119,7 @@ export class LegacyFtp extends LegacyBase<Client, LegacyFtpOptions> implements L
    * @throws {LegacyNotFoundError} when the folder does not exist, and the other error classes.
    */
   list(path = ''): Promise<LegacyFileEntry[]> {
-    const rel = this._relative(path, true);
+    const rel = this._relative(path, 'list', true);
     return this._op('list', async (client) => {
       await client.cd(this._absolute(rel));
       const infos = await client.list();
@@ -146,13 +135,13 @@ export class LegacyFtp extends LegacyBase<Client, LegacyFtpOptions> implements L
    * `MDTM`, anything else from the listing of its folder.
    */
   stat(path: string): Promise<LegacyFileEntry | undefined> {
-    const rel = this._relative(path, true);
+    const rel = this._relative(path, 'stat', true);
     return this._op('stat', (client) => this._stat(client, rel));
   }
 
   /** Whether a path exists. */
   exists(path: string): Promise<boolean> {
-    const rel = this._relative(path, true);
+    const rel = this._relative(path, 'exists', true);
     return this._op('exists', async (client) => (await this._stat(client, rel)) !== undefined);
   }
 
@@ -161,7 +150,7 @@ export class LegacyFtp extends LegacyBase<Client, LegacyFtpOptions> implements L
    * @throws {LegacyNotFoundError} when the file does not exist, and the other error classes.
    */
   read(path: string): Promise<Uint8Array> {
-    const rel = this._relative(path, false);
+    const rel = this._relative(path, 'read', false);
     return this._op('read', async (client) => {
       const chunks: Buffer[] = [];
       const sink = new Writable({
@@ -183,7 +172,7 @@ export class LegacyFtp extends LegacyBase<Client, LegacyFtpOptions> implements L
    * error after the start destroys the stream with the mapped error.
    */
   readStream(path: string): Promise<Readable> {
-    const rel = this._relative(path, false);
+    const rel = this._relative(path, 'read-stream', false);
     return this.run(
       'read-stream',
       (client) =>
@@ -215,7 +204,7 @@ export class LegacyFtp extends LegacyBase<Client, LegacyFtpOptions> implements L
    * other error classes.
    */
   write(path: string, body: LegacyFileBody, options: LegacyWriteOptions = {}): Promise<void> {
-    const rel = this._relative(path, false);
+    const rel = this._relative(path, 'write', false);
     const canOverwrite = options.canOverwrite ?? true;
     return this._op('write', async (client) => {
       if (!canOverwrite && (await this._stat(client, rel)) !== undefined) {
@@ -250,8 +239,8 @@ export class LegacyFtp extends LegacyBase<Client, LegacyFtpOptions> implements L
    * {LegacyConflictError} when the server refuses the target, and the other error classes.
    */
   rename(from: string, to: string): Promise<void> {
-    const source = this._relative(from, false);
-    const target = this._relative(to, false);
+    const source = this._relative(from, 'rename', false);
+    const target = this._relative(to, 'rename', false);
     return this._op('rename', async (client) => {
       try {
         await client.rename(this._absolute(source), this._absolute(target));
@@ -273,7 +262,7 @@ export class LegacyFtp extends LegacyBase<Client, LegacyFtpOptions> implements L
    * @throws {LegacyConflictError} for a folder, and the other error classes.
    */
   remove(path: string): Promise<void> {
-    const rel = this._relative(path, false);
+    const rel = this._relative(path, 'remove', false);
     return this._op('remove', async (client) => {
       try {
         await client.remove(this._absolute(rel));
@@ -297,7 +286,7 @@ export class LegacyFtp extends LegacyBase<Client, LegacyFtpOptions> implements L
    * @throws {LegacyConflictError} when a file stands in the way, and the other error classes.
    */
   mkdir(path: string): Promise<void> {
-    const rel = this._relative(path, true);
+    const rel = this._relative(path, 'mkdir', true);
     return this._op('mkdir', async (client) => {
       const parts = rel === '' ? [] : rel.split('/');
       for (let index = 1; index <= parts.length; index++) {
@@ -326,7 +315,7 @@ export class LegacyFtp extends LegacyBase<Client, LegacyFtpOptions> implements L
    * classes.
    */
   rmdir(path: string): Promise<void> {
-    const rel = this._relative(path, false);
+    const rel = this._relative(path, 'rmdir', false);
     return this._op('rmdir', async (client) => {
       try {
         await client.send(`RMD ${this._absolute(rel)}`);
@@ -381,7 +370,7 @@ export class LegacyFtp extends LegacyBase<Client, LegacyFtpOptions> implements L
       return CODES[e.code];
     }
     const code = (e as { code?: unknown } | null)?.code;
-    if (typeof code === 'string' && NET_CODES.has(code)) {
+    if (this.isNetworkCode(code)) {
       return LegacyUnavailableError;
     }
     return e instanceof Error && DROPPED.test(e.message) ? LegacyUnavailableError : undefined;
@@ -563,18 +552,15 @@ export class LegacyFtp extends LegacyBase<Client, LegacyFtpOptions> implements L
   }
 
   /**
-   * A path relative to the root, normalized: no empty or `.` segments.
-   * @throws {DeveloperError} `leyyo.legacy.ftp.invalid-path` for `..`, or for the root where an
-   * item is needed.
+   * A path relative to the root, normalized: no empty or `.` segments. The path comes with the
+   * call, so a wrong one is the caller's input, not a mistake of the code.
+   * @throws {LegacyRequestError} for an absolute path (a leading `/`), a path with `..`, or the
+   * root where an item is needed.
    */
-  private _relative(path: string, canBeRoot: boolean): string {
+  private _relative(path: string, op: string, canBeRoot: boolean): string {
     const parts = path.split('/').filter((i) => i !== '' && i !== '.');
-    if (parts.includes('..') || (!canBeRoot && parts.length === 0)) {
-      throw new DeveloperError(
-        'leyyo.legacy.ftp.invalid-path',
-        'A path of a legacy file connection names an item below its root, without ..',
-        { connection: this.name },
-      );
+    if (path.startsWith('/') || parts.includes('..') || (!canBeRoot && parts.length === 0)) {
+      throw new LegacyRequestError({ connection: this.name, op, path });
     }
     return parts.join('/');
   }

@@ -1,4 +1,4 @@
-import { Config, Field, Secret } from '@leyyo/core';
+import { Config, Field, Sealed, Secret } from '@leyyo/core';
 import type { LegacyOptions } from '@leyyo/legacy';
 import type { LegacyFtpSecurity } from '../legacy-ftp-security.ts';
 
@@ -35,17 +35,18 @@ export interface LegacyFtpOptions extends LegacyOptions {
 @Config(LEGACY_FTP_CONFIG, { prefix: 'LEGACY_FTP', onDemand: true })
 export class LegacyFtpConfig implements LegacyFtpOptions {
   /** `LEGACY_FTP_HOST`: the server's host name or address. */
-  @Field('text') host!: string;
+  @Field('text') @Sealed() host!: string;
   /** `LEGACY_FTP_PORT`: the control port; `21` (`990` for implicit FTPS) when missing. */
-  @Field('integer | undefined') port: number | undefined;
+  @Field('integer | undefined') @Sealed() port: number | undefined;
   /** `LEGACY_FTP_USER`: the user; `anonymous` when missing. */
-  @Field('text | undefined') user: string | undefined;
+  @Field('text | undefined') @Sealed() user: string | undefined;
   /** `LEGACY_FTP_PASSWORD`: the password of the user. */
-  @Field('text | undefined') @Secret() password: string | undefined;
+  @Field('text | undefined') @Secret() @Sealed() password: string | undefined;
   /** `LEGACY_FTP_SECURITY`: `none` (the default), `explicit` or `implicit`. */
-  @Field('leyyo.legacy.ftp.LegacyFtpSecurity | undefined') security: LegacyFtpSecurity | undefined;
+  @Field('leyyo.legacy.ftp.LegacyFtpSecurity | undefined') @Sealed() security:
+    LegacyFtpSecurity | undefined;
   /** `LEGACY_FTP_ROOT`: the folder every path is relative to; the login folder when missing. */
-  @Field('text | undefined') root: string | undefined;
+  @Field('text | undefined') @Sealed() root: string | undefined;
   /** `LEGACY_FTP_CONNECT_TIMEOUT_MS`: how long connecting and logging in may take. */
   @Field('integer | undefined') connectTimeoutMs: number | undefined;
   /** `LEGACY_FTP_TIMEOUT_MS`: how long the server may stay silent in an operation; 30 s when missing. */

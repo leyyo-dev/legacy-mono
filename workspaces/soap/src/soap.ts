@@ -5,10 +5,10 @@ import {
   LegacyAuthenticationError,
   LegacyBase,
   LegacyNotFoundError,
-  LegacyQuotaError,
   LegacyRequestError,
   LegacySetup,
   LegacySystemError,
+  LegacyTimeoutError,
   LegacyUnavailableError,
   type LegacyErrorClass,
   type LegacySettings,
@@ -111,23 +111,18 @@ const STATUSES: Readonly<Record<number, LegacyErrorClass>> = {
   401: LegacyAuthenticationError,
   403: LegacyAuthenticationError,
   404: LegacyNotFoundError,
-  429: LegacyQuotaError,
+  408: LegacyTimeoutError,
+  429: LegacyTimeoutError,
   502: LegacyUnavailableError,
   503: LegacyUnavailableError,
-  504: LegacyUnavailableError,
+  504: LegacyTimeoutError,
 };
 
-/** The codes of errors of Node and axios that mean the service cannot be reached in time. */
-const UNAVAILABLE_CODES = new Set([
-  'ECONNREFUSED',
-  'ECONNRESET',
-  'ECONNABORTED',
-  'ETIMEDOUT',
-  'ENOTFOUND',
-  'EAI_AGAIN',
-  'EHOSTUNREACH',
-  'ENETUNREACH',
-  'EPIPE',
+/** The code axios gives a call that ran over its `timeout`: that call fails, the service stays up. */
+const CALL_TIMEOUT = 'ECONNABORTED';
+
+/** The codes of axios and Node, besides those of the sockets, that mean the service cannot be reached. */
+const UNAVAILABLE_CODES: ReadonlySet<string> = new Set([
   'ERR_NETWORK',
   'ERR_SOCKET_CONNECTION_TIMEOUT',
 ]);
@@ -263,11 +258,7 @@ export class LegacySoap extends LegacyBase<Client, LegacySoapOptions, LegacySoap
         { connection: this.name, security },
       );
     }
-    for (const key of OWN_KEYS) {
-      if ((this._library as IOptions)[key] !== undefined) {
-        log.warn(`${key} of .native(...) is overridden by the driver`, { connection: this.name });
-      }
-    }
+    this.warnOwned(this._library, OWN_KEYS);
     const { httpsAgent: givenAgent, tls, ...library } = this._library;
     if (tls !== undefined && givenAgent !== undefined) {
       log.warn('httpsAgent of .native(...) is overridden by its tls', {
@@ -283,6 +274,7 @@ export class LegacySoap extends LegacyBase<Client, LegacySoapOptions, LegacySoap
         : {};
     const transport = new SoapTransport(library, {
       headers: { ...options.headers, ...basic },
+      wsdlUrl,
       httpsAgent: ownAgent ?? givenAgent,
       timeoutMs,
       downloadError: (status) => {
@@ -320,6 +312,15 @@ export class LegacySoap extends LegacyBase<Client, LegacySoapOptions, LegacySoap
       this._transport = transport;
       this._ownAgent = ownAgent;
       this._probeUrl = endpoint ?? this._locationOf(client);
+      // The calls go to the service: its origin gets the headers and the credentials too.
+      if (this._probeUrl !== undefined && !transport.trust(this._probeUrl)) {
+        log.warn(
+          'The service is plain http after an https WSDL; its calls go without the headers',
+          {
+            connection: this.name,
+          },
+        );
+      }
       this._operations = this._describe(client);
       return client;
     } catch (e) {
@@ -370,7 +371,12 @@ export class LegacySoap extends LegacyBase<Client, LegacySoapOptions, LegacySoap
     if (code === 'ENOENT') {
       return LegacyNotFoundError;
     }
-    return code !== undefined && UNAVAILABLE_CODES.has(code) ? LegacyUnavailableError : undefined;
+    if (code === CALL_TIMEOUT) {
+      return LegacyTimeoutError;
+    }
+    return this.isNetworkCode(code) || (code !== undefined && UNAVAILABLE_CODES.has(code))
+      ? LegacyUnavailableError
+      : undefined;
   }
 
   /**

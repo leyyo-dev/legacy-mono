@@ -8,6 +8,7 @@ import {
   LegacyQuotaError,
   LegacyRequestError,
   LegacySystemError,
+  LegacyTimeoutError,
   LegacyUnavailableError,
   legacies,
 } from '@leyyo/legacy';
@@ -94,12 +95,12 @@ describe('[1.1] IMAP without a server', () => {
       [error({ serverResponseCode: 'ALREADYEXISTS' }), LegacyConflictError],
       [error({ serverResponseCode: 'OVERQUOTA' }), LegacyQuotaError],
       [error({ serverResponseCode: 'LIMIT' }), LegacyQuotaError],
-      [error({ code: 'ETHROTTLE' }), LegacyQuotaError],
+      [error({ code: 'ETHROTTLE' }), LegacyTimeoutError],
       [error({ code: 'ECONNREFUSED' }), LegacyUnavailableError],
       [error({ code: 'NoConnection' }), LegacyUnavailableError],
       [error({ code: 'CONNECT_TIMEOUT' }), LegacyUnavailableError],
       [error({ tlsFailed: true }), LegacyUnavailableError],
-      [error({ serverResponseCode: 'UNAVAILABLE' }), LegacyUnavailableError],
+      [error({ serverResponseCode: 'UNAVAILABLE' }), LegacyTimeoutError],
       [error({ responseStatus: 'BAD' }), LegacyRequestError],
       [error({ code: 'InvalidSequenceSet' }), LegacyRequestError],
       [error({ responseStatus: 'NO' }), LegacySystemError],
@@ -148,6 +149,34 @@ describe('[1.1] IMAP without a server', () => {
     await db.markSeen('INBOX', []);
     await db.markUnseen('INBOX', []);
     expect(reconnect).not.toHaveBeenCalled();
+  });
+
+  it('[1.1.6] a reconnect that ends after close is closed, never kept', async () => {
+    const proto = imapflow.ImapFlow.prototype;
+    let release: (() => void) | undefined;
+    const flows: unknown[] = [];
+    vi.spyOn(proto, 'connect').mockImplementation(function (this: unknown) {
+      flows.push(this);
+      // The first connect (the open) ends at once, the reconnect when the test says.
+      return flows.length === 1
+        ? Promise.resolve()
+        : new Promise<void>((resolve) => {
+            release = resolve;
+          });
+    });
+    const closes = vi.spyOn(proto, 'close').mockImplementation(() => undefined);
+    const db = LegacyImap.create('late').configure(offline).attach();
+    await db.connect();
+    // The client never really connected, so it is not usable: the operation connects again.
+    const pending = db.mailboxes().catch((e: unknown) => e);
+    await vi.waitFor(() => {
+      expect(release).toBeTypeOf('function');
+    });
+    await db.close();
+    release?.();
+    expect(await pending).toBeInstanceOf(LegacyUnavailableError);
+    expect(flows).toHaveLength(2);
+    expect(closes.mock.contexts).toContain(flows[1]);
   });
 });
 

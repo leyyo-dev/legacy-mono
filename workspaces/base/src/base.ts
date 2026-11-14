@@ -2,20 +2,54 @@ import {
   BaseError,
   connections,
   DeveloperError,
+  logger,
   sourceHookTool,
   sourceSettings,
   type HookSet,
   type SourceSettings,
 } from '@leyyo/core';
 import {
+  LegacyAuthenticationError,
   LegacyConflictError,
   LegacyNotFoundError,
+  LegacyQuotaError,
+  LegacyRequestError,
   LegacySystemError,
+  LegacyTimeoutError,
   LegacyUnavailableError,
   type LegacyErrorClass,
 } from './errors.ts';
 import { legacyHooks, type LegacyHook } from './hooks.ts';
 import { legacyMetrics, type LegacyOperation, type OperationResult } from './metrics.ts';
+
+/** Codes of Node's sockets for a server that cannot be reached. */
+const NET_CODES: ReadonlySet<string> = new Set([
+  'ECONNREFUSED',
+  'ECONNRESET',
+  'ECONNABORTED',
+  'ETIMEDOUT',
+  'EHOSTUNREACH',
+  'EHOSTDOWN',
+  'ENETUNREACH',
+  'ENETDOWN',
+  'ENOTFOUND',
+  'EAI_AGAIN',
+  'EPIPE',
+]);
+
+const log = logger.named('leyyo.legacy');
+
+/** The error classes of the package: the answers of a legacy system, or its absence. */
+const OWN_CLASSES: readonly LegacyErrorClass[] = [
+  LegacyUnavailableError,
+  LegacyAuthenticationError,
+  LegacyTimeoutError,
+  LegacyNotFoundError,
+  LegacyConflictError,
+  LegacyQuotaError,
+  LegacyRequestError,
+  LegacySystemError,
+];
 
 /** The name of a legacy connection created without one. */
 export const LEGACY_DEFAULT_NAME = 'main';
@@ -255,6 +289,25 @@ export abstract class LegacyBase<
     return values as unknown as O;
   }
 
+  /** Whether `code` is one of Node's socket codes for a server that cannot be reached. */
+  protected isNetworkCode(code: unknown): boolean {
+    return typeof code === 'string' && NET_CODES.has(code);
+  }
+
+  /**
+   * Warns once per key that the driver sets these settings itself, over what `.native(...)` gave.
+   * @param native the settings given to `.native(...)`.
+   * @param owned the keys the driver sets.
+   */
+  protected warnOwned(native: object, owned: readonly string[]): void {
+    const given = native as Readonly<Record<string, unknown>>;
+    for (const key of owned) {
+      if (given[key] !== undefined) {
+        log.warn(`${key} of .native(...) is overridden by the options`, { connection: this.name });
+      }
+    }
+  }
+
   /** What `.native(...)` gave the driver; `undefined` without it. */
   protected get library(): unknown {
     return this._legacyLibrary;
@@ -293,7 +346,9 @@ export abstract class LegacyBase<
    * Measures an operation for `legacyMetrics`: its count by result and its duration. `run` uses
    * it; a driver calls it directly only for work that does not need the open client. While an
    * optional connection is known to be down it fails at once, and it tells the connection the
-   * result.
+   * result: only an error of the package's own classes, never one that reached it from elsewhere
+   * (a stream or a callback of the caller), so a `ServiceUnavailableError` of another service
+   * never marks this connection down.
    */
   protected async measure<T>(op: LegacyOperation, work: () => Promise<T>): Promise<T> {
     // The state of an optional connection: down, its operations fail at once (not the ping, which
@@ -309,7 +364,9 @@ export abstract class LegacyBase<
       connection?.report();
       return result;
     } catch (e) {
-      connection?.report(e);
+      if (OWN_CLASSES.some((c) => e instanceof c)) {
+        connection?.report(e);
+      }
       legacyMetrics.measured(
         this.name,
         op,

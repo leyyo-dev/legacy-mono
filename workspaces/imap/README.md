@@ -81,8 +81,10 @@ stream to its end or destroy it.
 Errors: a failed login is `LegacyAuthenticationError`, a missing mailbox (`NONEXISTENT`,
 `TRYCREATE`), message or part `LegacyNotFoundError`, `OVERQUOTA` and `LIMIT`
 `LegacyQuotaError`, `ALREADYEXISTS` and `INUSE` `LegacyConflictError`, a `BAD` answer or a
-request imapflow refuses `LegacyRequestError`, a lost, refused or slow connection
-`LegacyUnavailableError`.
+request imapflow refuses `LegacyRequestError`, an `UNAVAILABLE` answer to a command and
+imapflow's throttling (`ETHROTTLE`) `LegacyTimeoutError` (the connection stays up), a lost,
+refused or slow connection `LegacyUnavailableError`. A reconnect that ends after `close()` is
+closed at once and never kept.
 
 <!-- lists:start -->
 

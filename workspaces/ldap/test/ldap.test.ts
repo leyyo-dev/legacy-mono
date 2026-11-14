@@ -8,6 +8,7 @@ import {
   LegacyQuotaError,
   LegacyRequestError,
   LegacySystemError,
+  LegacyTimeoutError,
   LegacyUnavailableError,
   legacies,
 } from '@leyyo/legacy';
@@ -67,9 +68,9 @@ describe('[1.1] LDAP without a server', () => {
       [new ldapts.InsufficientAccessError(), LegacyAuthenticationError],
       [new ldapts.NoSuchObjectError(), LegacyNotFoundError],
       [new ldapts.AlreadyExistsError(), LegacyConflictError],
-      [new ldapts.BusyError(), LegacyUnavailableError],
-      [new ldapts.UnavailableError(), LegacyUnavailableError],
-      [new ldapts.UnwillingToPerformError(), LegacyUnavailableError],
+      [new ldapts.BusyError(), LegacyTimeoutError],
+      [new ldapts.UnavailableError(), LegacyTimeoutError],
+      [new ldapts.UnwillingToPerformError(), LegacySystemError],
       [new ldapts.SizeLimitExceededError(), LegacyQuotaError],
       [new ldapts.AdminLimitExceededError(), LegacyQuotaError],
       [new ldapts.InvalidDNSyntaxError(), LegacyRequestError],
@@ -78,7 +79,7 @@ describe('[1.1] LDAP without a server', () => {
       [new ldapts.OperationsError(), LegacySystemError],
       [refused, LegacyUnavailableError],
       [new Error('Connection timeout'), LegacyUnavailableError],
-      [new Error('SearchRequest: Operation timed out'), LegacyUnavailableError],
+      [new Error('SearchRequest: Operation timed out'), LegacyTimeoutError],
       [new Error('Unbalanced parens in filter string: (a'), LegacyRequestError],
       [new Error('something else'), LegacySystemError],
     ];
@@ -156,6 +157,22 @@ describe('[1.1] LDAP without a server', () => {
     });
     await db.close();
   });
+
+  it('[1.1.8] an answer to one operation (time limit, busy, unwilling, no rights) is never unavailable', () => {
+    const db = LegacyLdap.create('per-operation').configure(offline).attach();
+    const cases: [Error, unknown][] = [
+      [new ldapts.TimeLimitExceededError(), LegacyTimeoutError],
+      [new ldapts.BusyError(), LegacyTimeoutError],
+      [new ldapts.UnwillingToPerformError(), LegacySystemError],
+      [new ldapts.InsufficientAccessError(), LegacyAuthenticationError],
+      [new Error('ModifyRequest: Operation timed out'), LegacyTimeoutError],
+    ];
+    for (const [error, cls] of cases) {
+      const mapped = db.mapError(error);
+      expect(mapped, error.constructor.name).toBeInstanceOf(cls);
+      expect(mapped, error.constructor.name).not.toBeInstanceOf(LegacyUnavailableError);
+    }
+  });
 });
 
 describe.skipIf(url === undefined)('[2.1] LDAP server', () => {
@@ -221,12 +238,13 @@ describe.skipIf(url === undefined)('[2.1] LDAP server', () => {
     ).rejects.toThrow(LegacySystemError);
     expect(await db.compare(dn, 'cn', 'Leyyo Test')).toBe(true);
     expect(await db.compare(dn, 'cn', 'Other')).toBe(false);
-    // lldap does not change user attributes over LDAP (unwillingToPerform).
+    // lldap does not change user attributes over LDAP (unwillingToPerform): that operation fails,
+    // the connection stays up.
     const change = new ldapts.Change({
       operation: 'replace',
       modification: new ldapts.Attribute({ type: 'cn', values: ['Changed'] }),
     });
-    await expect(db.modify(dn, change)).rejects.toThrow(LegacyUnavailableError);
+    await expect(db.modify(dn, change)).rejects.toThrow(LegacySystemError);
     await db.delete(dn);
     await expect(db.delete(dn)).rejects.toThrow(LegacyNotFoundError);
     await db.close();
@@ -242,8 +260,9 @@ describe.skipIf(url === undefined)('[2.1] LDAP server', () => {
   it('[2.1.6] binds again after the server dropped the connection', async () => {
     const db = await open('rebind');
     (db.native as unknown as { socket: Socket }).socket.destroy();
-    await new Promise((resolve) => setTimeout(resolve, 50));
-    expect(db.native.isConnected).toBe(false);
+    await vi.waitFor(() => {
+      expect(db.native.isConnected).toBe(false);
+    });
     // lldap answers an anonymous search with nothing; the entry proves the rebind.
     expect(await db.findOne('(uid=ali)')).toBeDefined();
     expect(db.native.isBound).toBe(true);

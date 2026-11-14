@@ -1,4 +1,4 @@
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
 import { text } from 'node:stream/consumers';
@@ -10,6 +10,7 @@ import {
   LegacyNotFoundError,
   LegacyRequestError,
   LegacySystemError,
+  LegacyTimeoutError,
   LegacyUnavailableError,
   legacies,
 } from '@leyyo/legacy';
@@ -166,11 +167,16 @@ function filesSuite(id: number, attach: (name: string) => LegacySftp, root: stri
       await expect(sftp.ping()).resolves.toBeUndefined();
     });
 
-    it(`[${n}.1.11] refuses absolute paths and ..`, async () => {
-      expect(await codeOf(sftp.read('/etc/passwd'))).toBe('leyyo.legacy.sftp.invalid-path');
-      expect(await codeOf(sftp.read('a/../../b'))).toBe('leyyo.legacy.sftp.invalid-path');
-      expect(await codeOf(sftp.write('', 'x'))).toBe('leyyo.legacy.sftp.invalid-path');
-      expect(await codeOf(sftp.remove('./'))).toBe('leyyo.legacy.sftp.invalid-path');
+    it(`[${n}.1.11] refuses absolute paths and .. as request errors`, async () => {
+      await expect(sftp.read('/etc/passwd')).rejects.toThrow(LegacyRequestError);
+      await expect(sftp.read('a/../../b')).rejects.toThrow(LegacyRequestError);
+      await expect(sftp.write('', 'x')).rejects.toThrow(LegacyRequestError);
+      await expect(sftp.remove('./')).rejects.toThrow(LegacyRequestError);
+      const error = await errorOf(sftp.read('/etc/passwd'));
+      expect((error as LegacyRequestError).params).toMatchObject({
+        op: 'read',
+        path: '/etc/passwd',
+      });
     });
   });
 }
@@ -254,7 +260,7 @@ describe('[3] fake SFTP server', () => {
       const results = await Promise.all(
         Array.from({ length: 5 }, () => errorOf(sftp.write('slow.txt', 'x'.repeat(1_000_000)))),
       );
-      expect(results.some((r) => r instanceof LegacyUnavailableError)).toBe(true);
+      expect(results.some((r) => r instanceof LegacyTimeoutError)).toBe(true);
       await sftp.close();
     });
 
@@ -285,6 +291,28 @@ describe('[3] fake SFTP server', () => {
       });
       await sftp.close();
       await expect(sftp.$leyyo.channel()).rejects.toThrow(LegacyUnavailableError);
+    });
+
+    it('[3.2.7] a timed out write stops its transfer and removes its temporary file', async () => {
+      const sftp = LegacySftp.create('stalled')
+        .configure({ ...optionsOf('files'), timeoutMs: 300 })
+        .attach();
+      await sftp.connect();
+      // A body that gives one chunk and then never ends, as a stalled upload would.
+      const body = new Readable({ read: () => undefined });
+      body.push('partial');
+      const error = await errorOf(sftp.write('stalled.txt', body));
+      expect(error).toBeInstanceOf(LegacyTimeoutError);
+      expect((error as LegacyTimeoutError).params).toMatchObject({ op: 'write' });
+      await vi.waitFor(async () => {
+        const names = await readdir(join(server.folder, 'files'));
+        expect(names.filter((i) => i.includes('stalled'))).toEqual([]);
+      });
+      expect(body.destroyed).toBe(true);
+      // Nothing is moved into place later.
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      expect(await sftp.exists('stalled.txt')).toBe(false);
+      await sftp.close();
     });
   });
 });

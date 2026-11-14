@@ -54,9 +54,15 @@ The options every driver shares are `connectTimeoutMs` and `timeoutMs`. The file
 (SFTP, FTP) implement `LegacyFiles` (`list`, `stat`, `exists`, `read`, `readStream`, `write`,
 `rename`, `remove`, `mkdir`, `rmdir`), with paths relative to their `root`.
 
-Errors: `LegacyUnavailableError` and `LegacyAuthenticationError` (503), `LegacyNotFoundError`
-(404), `LegacyConflictError` (409), `LegacyQuotaError` (429), `LegacyRequestError` (400) and
-`LegacySystemError`; the library's error is the cause.
+A driver extends `LegacyBase`, which holds what drivers share: `isNetworkCode(code)` (Node's
+socket codes of a system that cannot be reached, for `errorClassOf`) and `warnOwned(native, keys)`
+(a warning for each setting of `.native(...)` the driver sets itself).
+
+Errors: `LegacyUnavailableError` (503: the system cannot be reached, the connection broke),
+`LegacyTimeoutError` (504: one operation timed out, or the system answered it busy or throttled),
+`LegacyAuthenticationError` (500: refused credentials or rights, a setup problem),
+`LegacyNotFoundError` (404), `LegacyConflictError` (409), `LegacyQuotaError` (429),
+`LegacyRequestError` (400) and `LegacySystemError`; the library's error is the cause.
 
 ## Hooks
 
@@ -104,8 +110,9 @@ LegacySftp.named('archive').configure(LegacySftpConfig).optional();
 
 When it cannot open, it is logged once as down (`connections` of `@leyyo/core`) and tried again
 in the background; its operations fail at once with `LegacyUnavailableError` until it is back,
-logged once too. An operation that fails with `LegacyUnavailableError` (or
-`LegacyAuthenticationError`) marks it down the same way. Its health check shows
+logged once too. An operation that fails with `LegacyUnavailableError` marks it down the same
+way; the other classes fail that call only, and an error that did not come from the system (a
+stream or a callback of the caller) never changes the state. Its health check shows
 `required: false`, and `usedBy` lists the classes that inject it (`@InjectLegacy`).
 
 ## Health and metrics

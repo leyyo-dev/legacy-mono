@@ -54,7 +54,8 @@ LegacySftp.create('inbox') // LEGACY_SFTP_INBOX_* with the config, or the option
 ```
 
 `.configure(...)` takes the options of `@leyyo/legacy-ssh` (`host`, `port`, `user`, `password`,
-`privateKey`, `passphrase`, `hostFingerprint`, `connectTimeoutMs`, `timeoutMs`) and `root`: the
+`privateKey`, `passphrase`, `hostFingerprint` (required, as for SSH), `isHostKeyUnchecked`,
+`connectTimeoutMs`, `timeoutMs`) and `root`: the
 folder on the server every path is relative to, absolute or relative to the login folder (the login
 folder when missing). The driver never creates it; it is checked when the connection opens, and a
 missing root or one that is no folder stops the start (`DeveloperError`
@@ -83,8 +84,8 @@ const content = await files.read('reports/2026/a.csv');
 | `mkdir(path)`                         | creates a folder with its parents; nothing for an existing one                       |
 | `rmdir(path)`                         | removes an empty folder; nothing for a missing one, a conflict for a full one        |
 
-Paths are POSIX paths relative to `root` (`reports/2026/a.csv`); an absolute path or one with `..`
-is a `DeveloperError` (`leyyo.legacy.sftp.invalid-path`).
+Paths are POSIX paths relative to `root` (`reports/2026/a.csv`); an absolute path (a leading `/`),
+one with `..` or the root where a file is needed is a `LegacyRequestError`, as on FTP.
 
 `write` writes `.<name>.<random>.tmp` in the same folder and renames it into place, so a reader
 never sees half a file; on a failure the temporary file is removed. Replacing a file uses
@@ -93,8 +94,11 @@ without it gets the old file removed before the rename. With `canOverwrite: fals
 is refused with `LegacyConflictError`: it is checked first, and the plain SFTP rename never replaces
 a file on OpenSSH, so a file written in between is refused too. The folder must exist (`mkdir`).
 
-`timeoutMs` of the connection limits every call, the whole upload of `write` included; `ping()` (the
-health check) reads the attributes of the root.
+`timeoutMs` of the connection limits every call, the whole upload of `write` included: a write
+that times out (`LegacyTimeoutError`; the connection stays up) stops its transfer and removes its
+temporary file, so it never renames into place
+later, over the file of a newer write. `ping()` (the health check) reads the attributes of the
+root.
 
 Errors: SFTP's `NO_SUCH_FILE` is `LegacyNotFoundError`, `PERMISSION_DENIED`
 `LegacyAuthenticationError`, a lost connection `LegacyUnavailableError`, `OP_UNSUPPORTED`
@@ -106,18 +110,19 @@ those of `@leyyo/legacy-ssh`.
 
 ## Environment variables
 
-| Key                              | Type                 | Default    | Secret | Aliases |
-| -------------------------------- | -------------------- | ---------- | ------ | ------- |
-| `LEGACY_SFTP_HOST`               | text                 | (required) |        |         |
-| `LEGACY_SFTP_PORT`               | integer              | `22`       |        |         |
-| `LEGACY_SFTP_USER`               | text                 | (required) |        |         |
-| `LEGACY_SFTP_PASSWORD`           | text \| undefined    | (optional) | secret |         |
-| `LEGACY_SFTP_PRIVATE_KEY`        | text \| undefined    | (optional) | secret |         |
-| `LEGACY_SFTP_PASSPHRASE`         | text \| undefined    | (optional) | secret |         |
-| `LEGACY_SFTP_HOST_FINGERPRINT`   | text \| undefined    | (optional) |        |         |
-| `LEGACY_SFTP_ROOT`               | text \| undefined    | (optional) |        |         |
-| `LEGACY_SFTP_CONNECT_TIMEOUT_MS` | integer \| undefined | (optional) |        |         |
-| `LEGACY_SFTP_TIMEOUT_MS`         | integer \| undefined | (optional) |        |         |
+| Key                                 | Type                 | Default    | Secret | Aliases |
+| ----------------------------------- | -------------------- | ---------- | ------ | ------- |
+| `LEGACY_SFTP_HOST`                  | text                 | (required) |        |         |
+| `LEGACY_SFTP_PORT`                  | integer              | `22`       |        |         |
+| `LEGACY_SFTP_USER`                  | text                 | (required) |        |         |
+| `LEGACY_SFTP_PASSWORD`              | text \| undefined    | (optional) | secret |         |
+| `LEGACY_SFTP_PRIVATE_KEY`           | text \| undefined    | (optional) | secret |         |
+| `LEGACY_SFTP_PASSPHRASE`            | text \| undefined    | (optional) | secret |         |
+| `LEGACY_SFTP_HOST_FINGERPRINT`      | text \| undefined    | (optional) |        |         |
+| `LEGACY_SFTP_IS_HOST_KEY_UNCHECKED` | boolean \| undefined | (optional) |        |         |
+| `LEGACY_SFTP_ROOT`                  | text \| undefined    | (optional) |        |         |
+| `LEGACY_SFTP_CONNECT_TIMEOUT_MS`    | integer \| undefined | (optional) |        |         |
+| `LEGACY_SFTP_TIMEOUT_MS`            | integer \| undefined | (optional) |        |         |
 
 Read only when an instance is configured with the config of the driver (on demand); an instance
 named other than `main` reads the same keys with its name after the prefix (`LEGACY_SFTP_INBOX_HOST`). ssh2 reads
@@ -129,7 +134,6 @@ The package defines no error classes; it uses those of `@leyyo/legacy`.
 
 ## Developer error codes
 
-- `leyyo.legacy.sftp.invalid-path`: an absolute path, a path with `..`, or the root where a file is needed.
 - `leyyo.legacy.sftp.invalid-root`: a root that does not exist on the server or is no folder (at connect).
 
 ## Literals

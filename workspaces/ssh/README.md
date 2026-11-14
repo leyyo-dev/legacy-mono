@@ -54,14 +54,17 @@ LegacySsh.create('batch') // LEGACY_SSH_BATCH_* with the config, or the options:
 ```
 
 `.configure(...)` takes `host` (required), `port` (`22`), `user` (required), `password`,
-`privateKey` (the key's text), `passphrase`, `hostFingerprint` and the options every legacy
-connection has (`connectTimeoutMs`, `timeoutMs`). With a password, keyboard-interactive logins are
+`privateKey` (the key's text), `passphrase`, `hostFingerprint` (required), `isHostKeyUnchecked`
+and the options every legacy connection has (`connectTimeoutMs`, `timeoutMs`). With a password, keyboard-interactive logins are
 answered with it too.
 
 `hostFingerprint` is the SHA-256 fingerprint of the server's host key, as `ssh-keygen -l` prints it
 (`ssh-keyscan -p 22 host | ssh-keygen -lf -`). A server with another key is refused with
-`LegacyAuthenticationError`. Without it the host is not verified: the connection opens, and a
-warning with the fingerprint seen is logged once.
+`LegacyAuthenticationError`. Without it the connection does not open
+(`leyyo.legacy.ssh.missing-host-fingerprint`): anyone on the network path could pose as the server.
+Only on a developer machine (`IS_LOCAL=true`) or with `DEPLOY_ENV=development`,
+`isHostKeyUnchecked: true` takes any host key and logs a warning with the fingerprint seen once;
+anywhere else it stops the connection too (`leyyo.legacy.ssh.host-key-unchecked`).
 
 `.native(...)` takes ssh2's `ConnectConfig` without what the options set (`host`, `port`,
 `username`, `password`, `privateKey`, `passphrase`, `hostVerifier`, `hostHash`, `readyTimeout`):
@@ -76,23 +79,29 @@ const { stdout, stderr, code, signal } = await ssh.exec('ls -1', {
   env: { LANG: 'C' },
   stdin: 'input',
   timeoutMs: 10_000,
+  maxOutputBytes: 1024 * 1024,
 });
 ```
 
-- `exec(command, { cwd?, env?, stdin?, timeoutMs? })` runs a command through the user's shell and
+- `exec(command, { cwd?, env?, stdin?, timeoutMs?, maxOutputBytes? })` runs a command through the user's shell and
   waits for it to end: `{ stdout, stderr, code, signal? }`, the output as UTF-8 text. A non-zero
   exit code is a result, never an error; `code` is `null` and `signal` is set (`SIGTERM`) when a
   signal ended it. `cwd` and `env` are set with a POSIX shell's `cd` and `export` before the
-  command; a `cwd` that does not exist ends it with code `1`. `stdin` is text, bytes or a stream; a
-  command without it reads an empty input. A command longer than its timeout (`timeoutMs` of the
-  call, else of the connection) fails with `LegacyUnavailableError` and its channel is closed.
+  command; a `cwd` that does not exist ends it with code `1`; an `env` name that is not letters,
+  digits and `_` is a `LegacyRequestError`. `stdin` is text, bytes or a stream; a command without
+  it reads an empty input, and a stream that fails closes the channel and fails the call with the
+  stream's error. A command longer than its timeout (`timeoutMs` of the call, else of the
+  connection) fails with `LegacyTimeoutError` and its channel is closed; the connection stays up. A command that writes
+  more than `maxOutputBytes` (stdout and stderr together, 16 MiB by default) fails with
+  `LegacyQuotaError` and its channel is closed.
 - `ping()` (the health check) runs `true` on the server.
 - `native` is ssh2's `Client`, for what the driver does not offer (port forwarding, a shell).
 
 Errors: a refused login or a key ssh2 cannot read, and a host key other than `hostFingerprint`, are
 `LegacyAuthenticationError`; a refused, reset or timed-out connection, an unknown host and a lost
 connection `LegacyUnavailableError`; a channel refused for a lack of resources (`MaxSessions`)
-`LegacyQuotaError`; anything else `LegacySystemError`.
+`LegacyQuotaError`; anything else `LegacySystemError`. A reconnect that `close()` overtook ends as
+soon as it is ready, so no session stays open.
 
 `LegacySshCommonConfig` holds the fields of the config, for the drivers over SSH
 (`@leyyo/legacy-sftp`) that extend it under their own prefix.
@@ -101,17 +110,18 @@ connection `LegacyUnavailableError`; a channel refused for a lack of resources (
 
 ## Environment variables
 
-| Key                             | Type                 | Default    | Secret | Aliases |
-| ------------------------------- | -------------------- | ---------- | ------ | ------- |
-| `LEGACY_SSH_HOST`               | text                 | (required) |        |         |
-| `LEGACY_SSH_PORT`               | integer              | `22`       |        |         |
-| `LEGACY_SSH_USER`               | text                 | (required) |        |         |
-| `LEGACY_SSH_PASSWORD`           | text \| undefined    | (optional) | secret |         |
-| `LEGACY_SSH_PRIVATE_KEY`        | text \| undefined    | (optional) | secret |         |
-| `LEGACY_SSH_PASSPHRASE`         | text \| undefined    | (optional) | secret |         |
-| `LEGACY_SSH_HOST_FINGERPRINT`   | text \| undefined    | (optional) |        |         |
-| `LEGACY_SSH_CONNECT_TIMEOUT_MS` | integer \| undefined | (optional) |        |         |
-| `LEGACY_SSH_TIMEOUT_MS`         | integer \| undefined | (optional) |        |         |
+| Key                                | Type                 | Default    | Secret | Aliases |
+| ---------------------------------- | -------------------- | ---------- | ------ | ------- |
+| `LEGACY_SSH_HOST`                  | text                 | (required) |        |         |
+| `LEGACY_SSH_PORT`                  | integer              | `22`       |        |         |
+| `LEGACY_SSH_USER`                  | text                 | (required) |        |         |
+| `LEGACY_SSH_PASSWORD`              | text \| undefined    | (optional) | secret |         |
+| `LEGACY_SSH_PRIVATE_KEY`           | text \| undefined    | (optional) | secret |         |
+| `LEGACY_SSH_PASSPHRASE`            | text \| undefined    | (optional) | secret |         |
+| `LEGACY_SSH_HOST_FINGERPRINT`      | text \| undefined    | (optional) |        |         |
+| `LEGACY_SSH_IS_HOST_KEY_UNCHECKED` | boolean \| undefined | (optional) |        |         |
+| `LEGACY_SSH_CONNECT_TIMEOUT_MS`    | integer \| undefined | (optional) |        |         |
+| `LEGACY_SSH_TIMEOUT_MS`            | integer \| undefined | (optional) |        |         |
 
 Read only when an instance is configured with the config of the driver (on demand); an instance
 named other than `main` reads the same keys with its name after the prefix (`LEGACY_SSH_BATCH_HOST`). ssh2 reads
@@ -123,7 +133,8 @@ The package defines no error classes; it uses those of `@leyyo/legacy`.
 
 ## Developer error codes
 
-- `leyyo.legacy.ssh.invalid-env`: an environment variable of `exec` whose name is not letters, digits and `_`.
+- `leyyo.legacy.ssh.missing-host-fingerprint`: a connection without `hostFingerprint` (and without `isHostKeyUnchecked`).
+- `leyyo.legacy.ssh.host-key-unchecked`: `isHostKeyUnchecked` outside a developer machine and the development environment.
 
 ## Literals
 

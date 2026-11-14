@@ -7,6 +7,7 @@ import {
   LegacyRequestError,
   LegacySystemError,
   LegacyFileTypeItems,
+  LegacyTimeoutError,
   LegacyUnavailableError,
 } from '@leyyo/legacy';
 import en from '../src/assets/i18n/en.json' with { type: 'json' };
@@ -24,6 +25,7 @@ describe('[2.1] en texts', () => {
       LegacyQuotaError,
       LegacyRequestError,
       LegacySystemError,
+      LegacyTimeoutError,
       LegacyUnavailableError,
     ];
     for (const cls of classes) {

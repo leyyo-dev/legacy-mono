@@ -1,11 +1,13 @@
 import { createHash } from 'node:crypto';
 import { Readable } from 'node:stream';
-import { DeveloperError, logger, type HookSet } from '@leyyo/core';
+import { CommonConfig, config, DeveloperError, logger, type HookSet } from '@leyyo/core';
 import {
   LegacyAuthenticationError,
   LegacyBase,
   LegacyQuotaError,
+  LegacyRequestError,
   LegacySetup,
+  LegacyTimeoutError,
   LegacyUnavailableError,
   type LegacyErrorClass,
   type LegacySettings,
@@ -40,6 +42,12 @@ export interface LegacySshExecOptions {
   readonly stdin?: string | Uint8Array | Readable | undefined;
   /** How long the command may run; the connection's `timeoutMs` when missing. */
   readonly timeoutMs?: number | undefined;
+  /**
+   * How many bytes the command may write to its output and its error output together; 16 MiB
+   * when missing. A command that writes more is stopped (its channel is closed) and fails with
+   * `LegacyQuotaError`.
+   */
+  readonly maxOutputBytes?: number | undefined;
 }
 
 /** What a command gave back. A non-zero exit code is a result, never an error. */
@@ -69,23 +77,11 @@ const OWN_KEYS = [
   'readyTimeout',
 ] as const;
 
+/** How many bytes of output `exec` collects when its options give no limit: 16 MiB. */
+const MAX_OUTPUT_BYTES = 16 * 1024 * 1024;
+
 /** The name of an environment variable `exec` can set. */
 const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
-
-/** Codes of Node's sockets for a server that cannot be reached. */
-const NET_CODES: ReadonlySet<string> = new Set([
-  'ECONNREFUSED',
-  'ECONNRESET',
-  'ECONNABORTED',
-  'ETIMEDOUT',
-  'EHOSTUNREACH',
-  'EHOSTDOWN',
-  'ENETUNREACH',
-  'ENETDOWN',
-  'ENOTFOUND',
-  'EAI_AGAIN',
-  'EPIPE',
-]);
 
 /** The levels of ssh2's errors for a server that cannot be reached or that went away. */
 const UNAVAILABLE_LEVELS: ReadonlySet<string> = new Set([
@@ -144,10 +140,12 @@ export class LegacySsh<O extends LegacySshOptions = LegacySshOptions> extends Le
   /**
    * Runs a command on the server, through the user's shell, and waits for it to end. `cwd` and
    * `env` are set with a POSIX shell's `cd` and `export` before the command.
-   * @throws {LegacyUnavailableError} when the connection is not open or cannot be made again, and
-   * when the command runs longer than its timeout (its channel is closed); the other error
-   * classes, mapped from the library's error.
-   * @throws {DeveloperError} `leyyo.legacy.ssh.invalid-env` for a name that is no variable name.
+   * @throws {LegacyUnavailableError} when the connection is not open or cannot be made again.
+   * @throws {LegacyTimeoutError} when the command runs longer than its timeout (its channel is
+   * closed); the other error classes, mapped from the library's error.
+   * @throws {LegacyQuotaError} when the command writes more than `maxOutputBytes` (its channel is
+   * closed).
+   * @throws {LegacyRequestError} for an `env` name that is no variable name.
    */
   exec(command: string, options: LegacySshExecOptions = {}): Promise<LegacySshExecResult> {
     return this.run('exec', async (native) => {
@@ -158,6 +156,8 @@ export class LegacySsh<O extends LegacySshOptions = LegacySshOptions> extends Le
 
   /**
    * Connects the client of the library: the options win over `.native(...)`.
+   * @throws {DeveloperError} `leyyo.legacy.ssh.missing-host-fingerprint` without `hostFingerprint`,
+   * `leyyo.legacy.ssh.host-key-unchecked` for `isHostKeyUnchecked` outside a developer machine.
    */
   protected async open(): Promise<Client> {
     this._isClosing = false;
@@ -174,6 +174,14 @@ export class LegacySsh<O extends LegacySshOptions = LegacySshOptions> extends Le
         log.warn('The SSH connection dropped; the next operation connects again', {
           connection: this.name,
         });
+      }
+    });
+    // A connect that a close overtook (a reconnect still on its way, which the close could not
+    // stop) ends as soon as it is ready, so no session stays open after close.
+    client.on('ready', () => {
+      if (this._isClosing) {
+        this._isReady = false;
+        client.end();
       }
     });
     client.on('keyboard-interactive', (_name, _text, _lang, prompts, finish) => {
@@ -229,7 +237,7 @@ export class LegacySsh<O extends LegacySshOptions = LegacySshOptions> extends Le
     if (typeof level === 'string' && UNAVAILABLE_LEVELS.has(level)) {
       return LegacyUnavailableError;
     }
-    if ((typeof code === 'string' && NET_CODES.has(code)) || GONE.test(e.message)) {
+    if (this.isNetworkCode(code) || GONE.test(e.message)) {
       return LegacyUnavailableError;
     }
     return reason === RESOURCE_SHORTAGE ? LegacyQuotaError : undefined;
@@ -264,7 +272,7 @@ export class LegacySsh<O extends LegacySshOptions = LegacySshOptions> extends Le
 
   /**
    * Runs an operation within the connection's `timeoutMs` (or the one given): on time out,
-   * `cancel` runs and the operation fails with `LegacyUnavailableError`.
+   * `cancel` runs and the operation fails with `LegacyTimeoutError`; the connection stays up.
    */
   protected limit<T>(
     op: string,
@@ -279,7 +287,7 @@ export class LegacySsh<O extends LegacySshOptions = LegacySshOptions> extends Le
     const expired = new Promise<never>((_resolve, reject) => {
       timer = setTimeout(() => {
         cancel?.();
-        reject(new LegacyUnavailableError({ connection: this.name, op, timeoutMs }));
+        reject(new LegacyTimeoutError({ connection: this.name, op, timeoutMs }));
       }, timeoutMs);
     });
     return Promise.race([work, expired]).finally(() => {
@@ -294,6 +302,10 @@ export class LegacySsh<O extends LegacySshOptions = LegacySshOptions> extends Le
       const onReady = (): void => {
         client.off('error', onError);
         client.off('close', onClose);
+        if (this._isClosing) {
+          reject(new LegacyUnavailableError({ connection: this.name, op: 'connect' }));
+          return;
+        }
         this._isReady = true;
         resolve();
       };
@@ -327,18 +339,15 @@ export class LegacySsh<O extends LegacySshOptions = LegacySshOptions> extends Le
     }
     const options = this.resolved();
     const library = (this.library ?? {}) as ConnectConfig;
-    for (const key of OWN_KEYS) {
-      if (library[key] !== undefined) {
-        log.warn(`${key} of .native(...) is overridden by the options`, { connection: this.name });
-      }
-    }
+    this.warnOwned(library, OWN_KEYS);
     const { password, privateKey, passphrase, connectTimeoutMs } = options;
+    const fingerprint = this._fingerprintOf(options);
     this._config = {
       ...library,
       host: options.host,
       port: options.port ?? 22,
       username: options.user,
-      hostVerifier: (key: Buffer) => this._verify(key, options.hostFingerprint),
+      hostVerifier: (key: Buffer) => this._verify(key, fingerprint),
       ...(password === undefined ? {} : { password, tryKeyboard: library.tryKeyboard ?? true }),
       ...(privateKey === undefined ? {} : { privateKey }),
       ...(passphrase === undefined ? {} : { passphrase }),
@@ -347,13 +356,65 @@ export class LegacySsh<O extends LegacySshOptions = LegacySshOptions> extends Le
     return this._config;
   }
 
+  /**
+   * The fingerprint the host key is checked against; `undefined` only for `isHostKeyUnchecked` on
+   * a developer machine or in the development environment.
+   * @throws {DeveloperError} `leyyo.legacy.ssh.missing-host-fingerprint`,
+   * `leyyo.legacy.ssh.host-key-unchecked`.
+   */
+  private _fingerprintOf(options: O): string | undefined {
+    const { hostFingerprint, isHostKeyUnchecked } = options;
+    if (hostFingerprint !== undefined && hostFingerprint.trim() !== '') {
+      return hostFingerprint;
+    }
+    if (isHostKeyUnchecked !== true) {
+      throw new DeveloperError(
+        'leyyo.legacy.ssh.missing-host-fingerprint',
+        `The SSH connection ${this.name} has no hostFingerprint`,
+        {
+          connection: this.name,
+          hint: 'Without the host key check anyone on the network path can pose as the server.',
+          fix: "Set hostFingerprint (or <PREFIX>_HOST_FINGERPRINT) to the server's key, as `ssh-keygen -lf <key>.pub` prints it: SHA256:...\nOn a developer machine only: isHostKeyUnchecked: true.",
+        },
+      );
+    }
+    if (!this._isDevelopment()) {
+      throw new DeveloperError(
+        'leyyo.legacy.ssh.host-key-unchecked',
+        `The SSH connection ${this.name} skips the host key check outside development`,
+        {
+          connection: this.name,
+          hint: 'isHostKeyUnchecked is only for a developer machine (IS_LOCAL) or DEPLOY_ENV development.',
+          fix: 'Remove isHostKeyUnchecked and set hostFingerprint to the SHA256:... fingerprint of the server.',
+        },
+      );
+    }
+    return undefined;
+  }
+
+  /**
+   * Whether the application runs on a developer machine or in development; `false` before the
+   * config is loaded.
+   */
+  private _isDevelopment(): boolean {
+    try {
+      if (!config.isLoaded) {
+        return false;
+      }
+      const { isLocal, deployEnv } = config.get(CommonConfig);
+      return isLocal || deployEnv === 'development';
+    } catch {
+      return false;
+    }
+  }
+
   /** Whether the server's host key is the one of `hostFingerprint`; any key without it. */
   private _verify(key: Buffer, expected: string | undefined): boolean {
     const seen = `SHA256:${createHash('sha256').update(key).digest('base64').replace(/=+$/, '')}`;
     if (expected === undefined) {
       if (!this._hasWarnedHost) {
         this._hasWarnedHost = true;
-        log.warn('The host key of the SSH server is not verified; set hostFingerprint', {
+        log.warn('The host key of the SSH server is not verified (isHostKeyUnchecked)', {
           connection: this.name,
           fingerprint: seen,
         });
@@ -364,16 +425,16 @@ export class LegacySsh<O extends LegacySshOptions = LegacySshOptions> extends Le
     return seen === (given.startsWith('SHA256:') ? given : `SHA256:${given}`);
   }
 
-  /** The command with its `export`s and its `cd`, for a POSIX shell. */
+  /**
+   * The command with its `export`s and its `cd`, for a POSIX shell.
+   * @throws {LegacyRequestError} for an `env` name that is no variable name.
+   */
   private _command(command: string, { cwd, env }: LegacySshExecOptions): string {
     const lines: string[] = [];
     for (const [key, value] of Object.entries(env ?? {})) {
       if (!ENV_NAME.test(key)) {
-        throw new DeveloperError(
-          'leyyo.legacy.ssh.invalid-env',
-          'An environment variable of exec is named with letters, digits and _',
-          { connection: this.name, key },
-        );
+        // The name comes with the call, so it is the caller's input, not a mistake of the code.
+        throw new LegacyRequestError({ connection: this.name, op: 'exec', key });
       }
       lines.push(`export ${key}=${this._quote(value)}`);
     }
@@ -396,19 +457,58 @@ export class LegacySsh<O extends LegacySshOptions = LegacySshOptions> extends Le
     op: string,
   ): Promise<LegacySshExecResult> {
     let channel: ClientChannel | undefined;
+    const maxOutputBytes = options.maxOutputBytes ?? MAX_OUTPUT_BYTES;
     const work = new Promise<LegacySshExecResult>((resolve, reject) => {
+      const { stdin } = options;
+      let hasFailedInput = false;
+      if (stdin instanceof Readable) {
+        // Listened before the channel opens: a file stream fails right after it is made. A stream
+        // that fails stops the command and the exec fails with its error.
+        stdin.once('error', (e) => {
+          hasFailedInput = true;
+          reject(e);
+          if (channel !== undefined) {
+            stdin.unpipe(channel);
+            channel.close();
+          }
+        });
+      }
       native.exec(command, (e, opened) => {
         if (e !== undefined) {
           reject(e);
           return;
         }
         channel = opened;
+        if (hasFailedInput) {
+          opened.close();
+          return;
+        }
         const stdout: Buffer[] = [];
         const stderr: Buffer[] = [];
+        let outputBytes = 0;
         let code: number | null = null;
         let signal: string | undefined;
-        opened.on('data', (chunk: Buffer) => stdout.push(chunk));
-        opened.stderr.on('data', (chunk: Buffer) => stderr.push(chunk));
+        const collect = (into: Buffer[], chunk: Buffer): void => {
+          if (outputBytes > maxOutputBytes) {
+            return;
+          }
+          outputBytes += chunk.length;
+          if (outputBytes > maxOutputBytes) {
+            // Rejected before the close, which would resolve.
+            reject(new LegacyQuotaError({ connection: this.name, op, maxOutputBytes }));
+            stdout.length = 0;
+            stderr.length = 0;
+            opened.close();
+            return;
+          }
+          into.push(chunk);
+        };
+        opened.on('data', (chunk: Buffer) => {
+          collect(stdout, chunk);
+        });
+        opened.stderr.on('data', (chunk: Buffer) => {
+          collect(stderr, chunk);
+        });
         opened.on('exit', (exitCode: number | null, exitSignal?: string) => {
           code = exitCode;
           signal = exitSignal;
@@ -424,7 +524,7 @@ export class LegacySsh<O extends LegacySshOptions = LegacySshOptions> extends Le
             ...(signal === undefined ? {} : { signal }),
           });
         });
-        this._write(opened, options.stdin);
+        this._write(opened, stdin);
       });
     });
     return this.limit(op, work, options.timeoutMs ?? this.resolved().timeoutMs, () =>
@@ -432,7 +532,7 @@ export class LegacySsh<O extends LegacySshOptions = LegacySshOptions> extends Le
     );
   }
 
-  /** Gives the command its standard input, then closes it. */
+  /** Gives the command its standard input, then closes it; `_exec` listens to a stream's errors. */
   private _write(channel: ClientChannel, stdin: LegacySshExecOptions['stdin']): void {
     if (stdin === undefined) {
       channel.end();

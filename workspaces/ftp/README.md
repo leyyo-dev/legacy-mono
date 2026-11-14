@@ -58,8 +58,9 @@ may stay silent; basic-ftp's 30 s when missing). `.native(...)` takes basic-ftp'
 (`secureOptions`: a CA, `rejectUnauthorized`, a client certificate; used only with FTPS) and its
 client options (`allowSeparateTransferHost`, `maxListingBytes`). The options win over it.
 
-- **Paths** are POSIX paths relative to `root` (`reports/2026/a.csv`), never with `..` (a
-  `DeveloperError`, `leyyo.legacy.ftp.invalid-path`). `root` is absolute (`/data/in`) or relative
+- **Paths** are POSIX paths relative to `root` (`reports/2026/a.csv`): an absolute path (a leading
+  `/`), one with `..` or the root where a file is needed is a `LegacyRequestError`, thrown by the
+  call itself, as on SFTP. `root` is absolute (`/data/in`) or relative
   to the login folder, which is the root when it is missing; it must exist, the driver checks it
   when it opens and never creates it.
 - **Passive only**: basic-ftp has no active mode, so every transfer opens a data connection to the

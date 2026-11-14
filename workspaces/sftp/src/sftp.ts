@@ -14,6 +14,7 @@ import {
   type LegacyFileEntry,
   type LegacyFiles,
   type LegacyBaseLeyyo,
+  type LegacyOperation,
   type LegacyFileType,
   type LegacySettings,
   type LegacyWriteOptions,
@@ -136,10 +137,11 @@ export class LegacySftp extends LegacySsh<LegacySftpOptions> implements LegacyFi
   /**
    * The entries of a folder (`''` for the root), in name order, without `.` and `..`.
    * @throws {LegacyNotFoundError} for a missing folder, and the other error classes of the package.
-   * @throws {DeveloperError} `leyyo.legacy.sftp.invalid-path`.
+   * @throws {LegacyRequestError} for an absolute path, a path with `..`, or the root where an item
+   * is needed.
    */
   async list(path = ''): Promise<LegacyFileEntry[]> {
-    const file = this._path(path, true);
+    const file = this._path(path, 'list', true);
     return this._files('list', async (sftp) => {
       const items = await this._call<Ssh2.FileEntryWithStats[]>((c) => {
         sftp.readdir(file.remote, c);
@@ -154,10 +156,11 @@ export class LegacySftp extends LegacySsh<LegacySftpOptions> implements LegacyFi
   /**
    * The entry of a path, or `undefined` when it does not exist; a symbolic link is itself, not
    * what it points to.
-   * @throws {DeveloperError} `leyyo.legacy.sftp.invalid-path`.
+   * @throws {LegacyRequestError} for an absolute path, a path with `..`, or the root where an item
+   * is needed.
    */
   async stat(path: string): Promise<LegacyFileEntry | undefined> {
-    const file = this._path(path, true);
+    const file = this._path(path, 'stat', true);
     return this._files('stat', async (sftp) => {
       const stats = await this._lstat(sftp, file.remote);
       return stats === undefined
@@ -168,10 +171,11 @@ export class LegacySftp extends LegacySsh<LegacySftpOptions> implements LegacyFi
 
   /**
    * Whether a path exists.
-   * @throws {DeveloperError} `leyyo.legacy.sftp.invalid-path`.
+   * @throws {LegacyRequestError} for an absolute path, a path with `..`, or the root where an item
+   * is needed.
    */
   async exists(path: string): Promise<boolean> {
-    const file = this._path(path, true);
+    const file = this._path(path, 'exists', true);
     return this._files(
       'exists',
       async (sftp) => (await this._lstat(sftp, file.remote)) !== undefined,
@@ -181,10 +185,11 @@ export class LegacySftp extends LegacySsh<LegacySftpOptions> implements LegacyFi
   /**
    * The content of a file.
    * @throws {LegacyNotFoundError} for a missing file, and the other error classes of the package.
-   * @throws {DeveloperError} `leyyo.legacy.sftp.invalid-path`.
+   * @throws {LegacyRequestError} for an absolute path, a path with `..`, or the root where an item
+   * is needed.
    */
   async read(path: string): Promise<Uint8Array> {
-    const file = this._path(path);
+    const file = this._path(path, 'read');
     return this._files('read', async (sftp) => {
       const content = await this._call<Buffer>((c) => {
         sftp.readFile(file.remote, c);
@@ -197,10 +202,11 @@ export class LegacySftp extends LegacySsh<LegacySftpOptions> implements LegacyFi
    * The content of a file as a stream; the file is opened before it returns, so a missing one
    * fails here. An error while reading is an error of the stream, as ssh2 gives it.
    * @throws {LegacyNotFoundError} for a missing file, and the other error classes of the package.
-   * @throws {DeveloperError} `leyyo.legacy.sftp.invalid-path`.
+   * @throws {LegacyRequestError} for an absolute path, a path with `..`, or the root where an item
+   * is needed.
    */
   async readStream(path: string): Promise<Readable> {
-    const file = this._path(path);
+    const file = this._path(path, 'read-stream');
     return this._files('read-stream', async (sftp) => {
       const handle = await this._call<Buffer>((c) => {
         sftp.open(file.remote, 'r', c);
@@ -216,12 +222,13 @@ export class LegacySftp extends LegacySsh<LegacySftpOptions> implements LegacyFi
    * and by the plain SFTP rename, which never replaces a file on OpenSSH. The folder must exist.
    * @throws {LegacyConflictError} for an existing file with `canOverwrite: false`.
    * @throws {LegacyNotFoundError} for a missing folder, and the other error classes of the package.
-   * @throws {DeveloperError} `leyyo.legacy.sftp.invalid-path`.
+   * @throws {LegacyRequestError} for an absolute path, a path with `..`, or the root where an item
+   * is needed.
    */
   async write(path: string, body: LegacyFileBody, options: LegacyWriteOptions = {}): Promise<void> {
-    const file = this._path(path);
+    const file = this._path(path, 'write');
     const canOverwrite = options.canOverwrite ?? true;
-    await this._files('write', async (sftp) => {
+    await this._files('write', async (sftp, signal) => {
       if (!canOverwrite && (await this._lstat(sftp, file.remote)) !== undefined) {
         throw new LegacyConflictError({ connection: this.name, op: 'write' });
       }
@@ -232,7 +239,10 @@ export class LegacySftp extends LegacySsh<LegacySftpOptions> implements LegacyFi
       );
       try {
         const source = body instanceof Readable ? body : Readable.from([Buffer.from(body)]);
-        await pipeline(source, sftp.createWriteStream(temp, { flags: 'w' }));
+        // A timed out write stops here: its stream is destroyed and the temporary file removed,
+        // so it never renames into place later, over the file of a newer write.
+        await pipeline(source, sftp.createWriteStream(temp, { flags: 'w' }), { signal });
+        signal.throwIfAborted();
         await this._place(sftp, temp, file.remote, canOverwrite);
       } catch (e) {
         await this._call<undefined>((c) => {
@@ -249,11 +259,12 @@ export class LegacySftp extends LegacySsh<LegacySftpOptions> implements LegacyFi
    * Renames a file or a folder; an existing target is refused (the plain SFTP rename).
    * @throws {LegacyConflictError} for an existing target.
    * @throws {LegacyNotFoundError} for a missing source, and the other error classes of the package.
-   * @throws {DeveloperError} `leyyo.legacy.sftp.invalid-path`.
+   * @throws {LegacyRequestError} for an absolute path, a path with `..`, or the root where an item
+   * is needed.
    */
   async rename(from: string, to: string): Promise<void> {
-    const source = this._path(from);
-    const target = this._path(to);
+    const source = this._path(from, 'rename');
+    const target = this._path(to, 'rename');
     await this._files('rename', (sftp) =>
       this._rename(sftp, source.remote, target.remote, 'rename'),
     );
@@ -261,10 +272,11 @@ export class LegacySftp extends LegacySsh<LegacySftpOptions> implements LegacyFi
 
   /**
    * Removes a file; nothing for a missing one.
-   * @throws {DeveloperError} `leyyo.legacy.sftp.invalid-path`.
+   * @throws {LegacyRequestError} for an absolute path, a path with `..`, or the root where an item
+   * is needed.
    */
   async remove(path: string): Promise<void> {
-    const file = this._path(path);
+    const file = this._path(path, 'remove');
     await this._files('remove', async (sftp) => {
       await this._missing(
         this._call<undefined>((c) => {
@@ -279,10 +291,11 @@ export class LegacySftp extends LegacySsh<LegacySftpOptions> implements LegacyFi
   /**
    * Creates a folder with its missing parents; nothing for an existing one.
    * @throws {LegacyConflictError} when a part of the path is a file.
-   * @throws {DeveloperError} `leyyo.legacy.sftp.invalid-path`.
+   * @throws {LegacyRequestError} for an absolute path, a path with `..`, or the root where an item
+   * is needed.
    */
   async mkdir(path: string): Promise<void> {
-    const file = this._path(path);
+    const file = this._path(path, 'mkdir');
     await this._files('mkdir', async (sftp) => {
       let relative = '';
       for (const part of file.relative.split('/')) {
@@ -312,10 +325,11 @@ export class LegacySftp extends LegacySsh<LegacySftpOptions> implements LegacyFi
   /**
    * Removes an empty folder; nothing for a missing one.
    * @throws {LegacyConflictError} for a folder that is not empty.
-   * @throws {DeveloperError} `leyyo.legacy.sftp.invalid-path`.
+   * @throws {LegacyRequestError} for an absolute path, a path with `..`, or the root where an item
+   * is needed.
    */
   async rmdir(path: string): Promise<void> {
-    const file = this._path(path);
+    const file = this._path(path, 'rmdir');
     await this._files('rmdir', async (sftp) => {
       try {
         await this._missing(
@@ -388,14 +402,25 @@ export class LegacySftp extends LegacySsh<LegacySftpOptions> implements LegacyFi
     return super.errorClassOf(e);
   }
 
-  /** Runs a file operation on the SFTP channel, within the connection's `timeoutMs`. */
-  private _files<T>(op: string, work: (sftp: SFTPWrapper) => Promise<T>): Promise<T> {
-    return this.run(op, (native) =>
-      this.limit(
+  /**
+   * Runs a file operation on the SFTP channel, within the connection's `timeoutMs`; on time out
+   * `signal` aborts, so the work stops what it still does (a transfer) instead of finishing later.
+   */
+  private _files<T>(
+    op: LegacyOperation,
+    work: (sftp: SFTPWrapper, signal: AbortSignal) => Promise<T>,
+  ): Promise<T> {
+    return this.run(op, (native) => {
+      const controller = new AbortController();
+      return this.limit(
         op,
-        this._channel(native).then((sftp) => work(sftp)),
-      ),
-    );
+        this._channel(native).then((sftp) => work(sftp, controller.signal)),
+        undefined,
+        () => {
+          controller.abort();
+        },
+      );
+    });
   }
 
   /** The SFTP channel: the open one, or a new one once the connection is up. */
@@ -534,17 +559,15 @@ export class LegacySftp extends LegacySsh<LegacySftpOptions> implements LegacyFi
 
   /**
    * A path of the caller: POSIX, relative to the root, without `..`; `''` (the root) only where
-   * `canBeRoot`.
-   * @throws {DeveloperError} `leyyo.legacy.sftp.invalid-path`.
+   * `canBeRoot`. The path comes with the call, so a wrong one is the caller's input, not a mistake
+   * of the code.
+   * @throws {LegacyRequestError} for an absolute path, a path with `..`, or the root where an item
+   * is needed.
    */
-  private _path(path: string, canBeRoot = false): FilePath {
+  private _path(path: string, op: LegacyOperation, canBeRoot = false): FilePath {
     const parts = path.split('/').filter((i) => i !== '' && i !== '.');
     if (path.startsWith('/') || parts.includes('..') || (!canBeRoot && parts.length === 0)) {
-      throw new DeveloperError(
-        'leyyo.legacy.sftp.invalid-path',
-        'A path of an SFTP connection is relative to its root, without ..',
-        { connection: this.name, path },
-      );
+      throw new LegacyRequestError({ connection: this.name, op, path });
     }
     const relative = parts.join('/');
     return { relative, remote: this._remote(relative) };

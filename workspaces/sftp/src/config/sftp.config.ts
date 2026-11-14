@@ -1,4 +1,4 @@
-import { Config, Field } from '@leyyo/core';
+import { Config, Field, Sealed } from '@leyyo/core';
 import { LegacySshCommonConfig, type LegacySshOptions } from '@leyyo/legacy-ssh';
 
 /** The FQN of `LegacySftpConfig`, its token in `.configure(...)`. */
@@ -24,5 +24,5 @@ export interface LegacySftpOptions extends LegacySshOptions {
 @Config(LEGACY_SFTP_CONFIG, { prefix: 'LEGACY_SFTP', onDemand: true })
 export class LegacySftpConfig extends LegacySshCommonConfig implements LegacySftpOptions {
   /** The folder every path is relative to; the login folder when missing. */
-  @Field('text | undefined') root: string | undefined;
+  @Field('text | undefined') @Sealed() root: string | undefined;
 }

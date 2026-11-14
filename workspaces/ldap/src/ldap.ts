@@ -1,4 +1,4 @@
-import { DeveloperError, logger, type HookSet } from '@leyyo/core';
+import { DeveloperError, type HookSet } from '@leyyo/core';
 import {
   LegacyAuthenticationError,
   LegacyBase,
@@ -7,6 +7,8 @@ import {
   LegacyQuotaError,
   LegacyRequestError,
   LegacySetup,
+  LegacySystemError,
+  LegacyTimeoutError,
   LegacyUnavailableError,
   type LegacyErrorClass,
   type LegacySettings,
@@ -82,15 +84,13 @@ export type LegacyLdapAttributes = Readonly<Record<string, string | readonly str
 /** An entry of the directory: its `dn` and its attributes, as ldapts gives them. */
 export type LegacyLdapEntry = Entry;
 
-const log = logger.named('leyyo.legacy.ldap');
-
 /** The URL of an LDAP server. */
 const URL_PATTERN = /^ldaps?:\/\/[^/]+\/?$/i;
 
 /** The LDAP result codes, by the error class of the package (RFC 4511, appendix A). */
 const RESULT_CODES: Readonly<Record<number, LegacyErrorClass>> = {
   2: LegacyRequestError, // protocolError
-  3: LegacyUnavailableError, // timeLimitExceeded
+  3: LegacyTimeoutError, // timeLimitExceeded
   4: LegacyQuotaError, // sizeLimitExceeded
   7: LegacyRequestError, // authMethodNotSupported
   8: LegacyAuthenticationError, // strongerAuthRequired
@@ -108,9 +108,10 @@ const RESULT_CODES: Readonly<Record<number, LegacyErrorClass>> = {
   48: LegacyAuthenticationError, // inappropriateAuthentication
   49: LegacyAuthenticationError, // invalidCredentials
   50: LegacyAuthenticationError, // insufficientAccessRights
-  51: LegacyUnavailableError, // busy
-  52: LegacyUnavailableError, // unavailable
-  53: LegacyUnavailableError, // unwillingToPerform
+  // An answer of the server to one operation: the connection is up, so never unavailable.
+  51: LegacyTimeoutError, // busy
+  52: LegacyTimeoutError, // unavailable
+  53: LegacySystemError, // unwillingToPerform
   64: LegacyRequestError, // namingViolation
   65: LegacyRequestError, // objectClassViolation
   66: LegacyConflictError, // notAllowedOnNonLeaf
@@ -120,22 +121,12 @@ const RESULT_CODES: Readonly<Record<number, LegacyErrorClass>> = {
   87: LegacyRequestError, // filterError (ldapts: 0x57)
 };
 
-/** Codes of Node's sockets and TLS for a server that cannot be reached. */
-const NET_CODES: ReadonlySet<string> = new Set([
-  'ECONNREFUSED',
-  'ECONNRESET',
-  'ECONNABORTED',
-  'ETIMEDOUT',
-  'EHOSTUNREACH',
-  'ENETUNREACH',
-  'ENOTFOUND',
-  'EAI_AGAIN',
-  'EPIPE',
-]);
-
 /** The messages of ldapts' plain errors for a lost or slow connection. */
 const NET_MESSAGE =
-  /^(Connection timeout|Socket error|Connection closed|Socket connection not established|\w+: Operation timed out)/;
+  /^(Connection timeout|Socket error|Connection closed|Socket connection not established)/;
+
+/** The message of ldapts for one request over its `timeout`: that request fails, not the connection. */
+const OPERATION_TIMEOUT = /^\w+: Operation timed out/;
 
 /** The messages of ldapts' plain errors for a filter text it cannot parse. */
 const FILTER_MESSAGE =
@@ -329,11 +320,7 @@ export class LegacyLdap extends LegacyBase<Client, LegacyLdapOptions> {
       );
     }
     const library = (this.library ?? {}) as Partial<ClientOptions>;
-    for (const key of OWN_KEYS) {
-      if (library[key] !== undefined) {
-        log.warn(`${key} of .native(...) is overridden by the options`, { connection: this.name });
-      }
-    }
+    this.warnOwned(library, OWN_KEYS);
     const client = this._client();
     try {
       await this._prepare(client);
@@ -362,11 +349,14 @@ export class LegacyLdap extends LegacyBase<Client, LegacyLdapOptions> {
       return undefined;
     }
     const code = (e as { code?: unknown }).code;
-    if (typeof code === 'string' && (NET_CODES.has(code) || code.startsWith('ERR_TLS_'))) {
+    if (this.isNetworkCode(code) || (typeof code === 'string' && code.startsWith('ERR_TLS_'))) {
       return LegacyUnavailableError;
     }
     if (NET_MESSAGE.test(e.message)) {
       return LegacyUnavailableError;
+    }
+    if (OPERATION_TIMEOUT.test(e.message)) {
+      return LegacyTimeoutError;
     }
     return FILTER_MESSAGE.test(e.message) ? LegacyRequestError : undefined;
   }

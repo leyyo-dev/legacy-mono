@@ -27,9 +27,15 @@ Decided 2026-11-08.
   `legacy_operation_duration_seconds{connection, op}`; `op` is a fixed word of the driver, never
   a path, a command or a filter).
 - The options every driver shares are `connectTimeoutMs` and `timeoutMs`.
-- Errors: `LegacyUnavailableError`, `LegacyAuthenticationError`, `LegacyNotFoundError`,
-  `LegacyConflictError`, `LegacyQuotaError`, `LegacyRequestError` (the system refused the
-  request: a wrong command, filter or argument, a client SOAP fault) and `LegacySystemError`.
+- Errors: `LegacyUnavailableError`, `LegacyAuthenticationError`, `LegacyTimeoutError`,
+  `LegacyNotFoundError`, `LegacyConflictError`, `LegacyQuotaError`, `LegacyRequestError` (the
+  system refused the request: a wrong command, filter or argument, a client SOAP fault) and
+  `LegacySystemError`.
+- Only `LegacyUnavailableError` (the system cannot be reached, the connection broke) marks an
+  optional connection down (2026-11-14). A refused right is `LegacyAuthenticationError` (500, a
+  setup problem), a per-operation timeout or a busy / throttled / unavailable answer
+  `LegacyTimeoutError` (504); `measure` reports only the package's own errors, never one that came
+  from the caller (a stream).
 - The file transfer drivers (SFTP, FTP) implement one interface, `LegacyFiles` (`list`,
   `stat`, `exists`, `read`, `readStream`, `write`, `rename`, `remove`, `mkdir`, `rmdir`), with
   `LegacyFileEntry` and the literal `LegacyFileType`, so code moves between them. Paths are POSIX

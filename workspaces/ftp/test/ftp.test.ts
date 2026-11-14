@@ -2,7 +2,7 @@ import { createServer, type Server, type Socket } from 'node:net';
 import { Readable } from 'node:stream';
 import { text } from 'node:stream/consumers';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import { config, ConfigLoadError, DeveloperError, envSource } from '@leyyo/core';
+import { config, ConfigLoadError, envSource } from '@leyyo/core';
 import {
   legacies,
   LegacyAuthenticationError,
@@ -230,7 +230,7 @@ describe('[3.1] FTP without a server', () => {
     await new Promise((resolve) => silent.close(resolve));
   });
 
-  it('[3.1.1] paths with .. and the root where an item is needed are developer errors', async () => {
+  it('[3.1.1] paths with .. and the root where an item is needed are request errors', async () => {
     const ftp = LegacyFtp.create('paths').configure({ host: 'localhost' }).attach();
     for (const call of [
       () => ftp.list('../up'),
@@ -239,7 +239,7 @@ describe('[3.1] FTP without a server', () => {
       () => ftp.write('/', 'x'),
       () => ftp.rmdir('.'),
     ]) {
-      expect(call).toThrow(DeveloperError);
+      expect(call).toThrow(LegacyRequestError);
     }
     await expect(ftp.list('a')).rejects.toThrow(LegacyUnavailableError);
   });
@@ -293,6 +293,29 @@ describe('[3.1] FTP without a server', () => {
       .native({ maxListingBytes: 1024 })
       .attach();
     await expect(ftp.connect()).rejects.toThrow(LegacyUnavailableError);
+  });
+
+  it('[3.1.6] an absolute path is refused like SFTP refuses it, as a request error', () => {
+    const ftp = LegacyFtp.create('absolute').configure({ host: 'localhost' }).attach();
+    for (const call of [
+      () => ftp.list('/'),
+      () => ftp.read('/etc/passwd'),
+      () => ftp.write('/a.txt', 'x'),
+      () => ftp.rename('a.txt', '/b.txt'),
+    ]) {
+      expect(call).toThrow(LegacyRequestError);
+    }
+    let error: unknown;
+    try {
+      void ftp.read('/etc/passwd');
+    } catch (e) {
+      error = e;
+    }
+    expect((error as LegacyRequestError).params).toMatchObject({
+      connection: 'absolute',
+      op: 'read',
+      path: '/etc/passwd',
+    });
   });
 });
 

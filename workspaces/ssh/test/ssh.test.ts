@@ -1,11 +1,13 @@
+import { createReadStream } from 'node:fs';
 import { Readable } from 'node:stream';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import type { DeveloperError } from '@leyyo/core';
-import { config, envSource, sourceHookTool, type SourceOpened } from '@leyyo/core';
+import { config, DeveloperError, envSource, sourceHookTool, type SourceOpened } from '@leyyo/core';
 import {
   LegacyAuthenticationError,
   LegacyQuotaError,
+  LegacyRequestError,
   LegacySystemError,
+  LegacyTimeoutError,
   LegacyUnavailableError,
   legacies,
 } from '@leyyo/legacy';
@@ -80,8 +82,9 @@ function execSuite(id: number, attach: (name: string) => LegacySsh): void {
 
     it(`[${String(id)}.1.5] a command longer than its timeout fails; the connection stays`, async () => {
       const error = await errorOf(ssh.exec('sleep 5', { timeoutMs: 200 }));
-      expect(error).toBeInstanceOf(LegacyUnavailableError);
-      expect((error as LegacyUnavailableError).params).toMatchObject({ op: 'exec' });
+      expect(error).toBeInstanceOf(LegacyTimeoutError);
+      expect(error).not.toBeInstanceOf(LegacyUnavailableError);
+      expect((error as LegacyTimeoutError).params).toMatchObject({ op: 'exec' });
       expect((await ssh.exec('echo ok')).stdout).toBe('ok\n');
     });
 
@@ -182,13 +185,20 @@ describe('[3] fake SSH server', () => {
       await expect(ssh.connect()).rejects.toThrow(LegacyAuthenticationError);
     });
 
-    it('[3.2.5] without hostFingerprint the host is not verified, but connects', async () => {
+    it('[3.2.5] without hostFingerprint the connection does not open', async () => {
       const ssh = LegacySsh.create('unverified')
         .configure({ ...optionsOf(), hostFingerprint: undefined })
         .attach();
-      await ssh.connect();
-      expect((await ssh.exec('echo ok')).code).toBe(0);
-      await ssh.close();
+      const error = await errorOf(ssh.connect());
+      expect(error).toBeInstanceOf(DeveloperError);
+      expect((error as DeveloperError).code).toBe('leyyo.legacy.ssh.missing-host-fingerprint');
+      expect(ssh.isConnected).toBe(false);
+      // isHostKeyUnchecked is refused outside a developer machine (no config loaded here).
+      const unchecked = LegacySsh.create('unchecked')
+        .configure({ ...optionsOf(), hostFingerprint: undefined, isHostKeyUnchecked: true })
+        .attach();
+      const refused = await errorOf(unchecked.connect());
+      expect((refused as DeveloperError).code).toBe('leyyo.legacy.ssh.host-key-unchecked');
     });
 
     it('[3.2.6] a refused port is LegacyUnavailableError', async () => {
@@ -211,8 +221,75 @@ describe('[3] fake SSH server', () => {
       const ssh = LegacySsh.create('env').configure(optionsOf()).attach();
       await ssh.connect();
       const error = await errorOf(ssh.exec('true', { env: { 'A-B': 'x' } }));
-      expect((error as DeveloperError).code).toBe('leyyo.legacy.ssh.invalid-env');
+      expect(error).toBeInstanceOf(LegacyRequestError);
+      expect((error as LegacyRequestError).params).toMatchObject({ op: 'exec', key: 'A-B' });
       await ssh.close();
+    });
+
+    it('[3.2.9] isHostKeyUnchecked connects on a developer machine without hostFingerprint', async () => {
+      vi.stubEnv('IS_LOCAL', 'true');
+      vi.stubEnv('DEPLOY_ENV', 'production');
+      config.load({ sources: [envSource()] });
+      try {
+        const ssh = LegacySsh.create('local')
+          .configure({ ...optionsOf(), hostFingerprint: undefined, isHostKeyUnchecked: true })
+          .attach();
+        await ssh.connect();
+        expect((await ssh.exec('echo ok')).code).toBe(0);
+        await ssh.close();
+      } finally {
+        config.$testReset();
+        vi.unstubAllEnvs();
+      }
+    });
+
+    it('[3.2.10] a stdin stream that fails ends the command with its error', async () => {
+      const ssh = LegacySsh.create('stdin').configure(optionsOf()).attach();
+      await ssh.connect();
+      const missing = createReadStream('/leyyo-missing-folder/stdin.txt');
+      const error = await errorOf(ssh.exec('cat', { stdin: missing }));
+      expect(error).toBeInstanceOf(LegacySystemError);
+      expect((error as LegacySystemError).params).toMatchObject({ op: 'exec' });
+      expect((await ssh.exec('echo ok')).stdout).toBe('ok\n');
+      await ssh.close();
+    });
+
+    it('[3.2.11] output over maxOutputBytes stops the command', async () => {
+      const ssh = LegacySsh.create('output').configure(optionsOf()).attach();
+      await ssh.connect();
+      const error = await errorOf(
+        ssh.exec('while :; do echo 0123456789; done', { maxOutputBytes: 10_000 }),
+      );
+      expect(error).toBeInstanceOf(LegacyQuotaError);
+      expect((error as LegacyQuotaError).params).toMatchObject({
+        op: 'exec',
+        maxOutputBytes: 10_000,
+      });
+      expect((await ssh.exec('echo 1234', { maxOutputBytes: 5 })).stdout).toBe('1234\n');
+      expect((await ssh.exec('echo ok')).stdout).toBe('ok\n');
+      await ssh.close();
+    });
+
+    it('[3.2.12] a reconnect that a close overtook ends when it is ready; no session stays open', async () => {
+      const ssh = LegacySsh.create('overtaken').configure(optionsOf()).attach();
+      await ssh.connect();
+      const client = ssh.native;
+      server.drop();
+      await vi.waitFor(() => {
+        expect(server.connections).toBe(0);
+      });
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      const before = server.logins;
+      // A close that cannot stop the connect on its way (ssh2's destroy skips a socket it does not
+      // see as writable): the connect must end itself once it is ready.
+      vi.spyOn(client, 'destroy').mockReturnValue(client);
+      const pending = errorOf(ssh.exec('echo late'));
+      await ssh.close();
+      expect(await pending).toBeInstanceOf(LegacyUnavailableError);
+      expect(server.logins).toBe(before + 1);
+      await vi.waitFor(() => {
+        expect(server.connections).toBe(0);
+      });
     });
   });
 });

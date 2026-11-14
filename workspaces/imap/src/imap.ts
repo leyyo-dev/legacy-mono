@@ -9,6 +9,7 @@ import {
   LegacyRequestError,
   LegacySetup,
   LegacySystemError,
+  LegacyTimeoutError,
   LegacyUnavailableError,
   type LegacyErrorClass,
   type LegacySettings,
@@ -115,7 +116,8 @@ const RESPONSE_CODES: Readonly<Record<string, LegacyErrorClass>> = {
   INUSE: LegacyConflictError,
   OVERQUOTA: LegacyQuotaError,
   LIMIT: LegacyQuotaError,
-  UNAVAILABLE: LegacyUnavailableError,
+  // The server answered one command so: the connection is up.
+  UNAVAILABLE: LegacyTimeoutError,
   CANNOT: LegacyRequestError,
   CLIENTBUG: LegacyRequestError,
   BADCHARSET: LegacyRequestError,
@@ -145,6 +147,8 @@ interface FlowError {
 export class LegacyImap extends LegacyBase<ImapFlow, LegacyImapOptions> {
   private _flow: ImapFlow | undefined;
   private _reconnecting: Promise<ImapFlow> | undefined;
+  /** How many times `close` ran: a connect that a close overtook is closed when it ends. */
+  private _closes = 0;
   /** The last error imapflow logged; it reports the failure of some commands only there. */
   private _failure: Error | undefined;
 
@@ -351,11 +355,7 @@ export class LegacyImap extends LegacyBase<ImapFlow, LegacyImapOptions> {
       );
     }
     const library = (this.library ?? {}) as Partial<ImapFlowOptions>;
-    for (const key of OWN_KEYS) {
-      if (library[key] !== undefined) {
-        log.warn(`${key} of .native(...) is overridden by the options`, { connection: this.name });
-      }
-    }
+    this.warnOwned(library, OWN_KEYS);
     if (password && accessToken) {
       log.warn('The access token of the options wins over the password', {
         connection: this.name,
@@ -366,6 +366,7 @@ export class LegacyImap extends LegacyBase<ImapFlow, LegacyImapOptions> {
   }
 
   protected async shut(native: ImapFlow): Promise<void> {
+    this._closes++;
     const flows = new Set([native, this._flow]);
     this._flow = undefined;
     for (const flow of flows) {
@@ -407,7 +408,7 @@ export class LegacyImap extends LegacyBase<ImapFlow, LegacyImapOptions> {
       return LegacyUnavailableError;
     }
     if (code === 'ETHROTTLE') {
-      return LegacyQuotaError;
+      return LegacyTimeoutError;
     }
     if (code === 'NotFound') {
       return LegacyNotFoundError;
@@ -493,9 +494,15 @@ export class LegacyImap extends LegacyBase<ImapFlow, LegacyImapOptions> {
     if (flow?.usable === true) {
       return flow;
     }
+    const closes = this._closes;
     this._reconnecting ??= this._connect()
       .then((next) => {
         flow?.close();
+        if (this._closes !== closes) {
+          // The connection was closed while this one connected: it never stays open.
+          next.close();
+          throw new LegacyUnavailableError({ connection: this.name, op: 'connect' });
+        }
         this._flow = next;
         return next;
       })

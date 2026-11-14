@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { config } from '@leyyo/core';
 import { MetricsService } from '@leyyo/app-infra';
 import { legacyMetrics, legacies } from '@leyyo/legacy';
-import { FakeLegacy, FakeLibraryError } from './fake.ts';
+import { FakeLegacy, fakeLibraryError } from './fake.ts';
 
 afterEach(() => {
   legacyMetrics.$testReset();
@@ -19,11 +19,11 @@ describe('[7.1] metrics', () => {
     const db = FakeLegacy.create('main').configure({}).attach();
     await db.connect();
     await db.echo('/secret/path');
-    db.native.next = new FakeLibraryError('missing');
+    db.native.next = fakeLibraryError('missing');
     await expect(db.echo('/secret/path')).rejects.toThrow();
-    db.native.next = new FakeLibraryError('exists');
+    db.native.next = fakeLibraryError('exists');
     await expect(db.echo('/secret/path')).rejects.toThrow();
-    db.native.next = new FakeLibraryError('other');
+    db.native.next = fakeLibraryError('other');
     await expect(db.echo('/secret/path')).rejects.toThrow();
     await db.ping();
     const text = await service.render();

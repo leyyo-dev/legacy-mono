@@ -35,6 +35,8 @@ export interface FakeSshServer {
   readonly userKey: string;
   /** How many logins it accepted. */
   readonly logins: number;
+  /** How many client connections are open now. */
+  readonly connections: number;
   /** Closes every connection of its clients, as a dropped network would. */
   drop(): void;
   /** Stops the server and removes its folder. */
@@ -98,6 +100,9 @@ export async function startFakeSshServer(): Promise<FakeSshServer> {
     userKey: userKey.private,
     get logins() {
       return logins;
+    },
+    get connections() {
+      return clients.size;
     },
     drop() {
       for (const client of clients) {
