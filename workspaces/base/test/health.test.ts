@@ -1,6 +1,7 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, test, vi } from 'vitest';
+import { strict as assert } from 'node:assert';
 import { config, connections, ServiceUnavailableError } from '@leyyo/core';
-import { testTool } from '@leyyo/core/testing';
+import { testMatch, testTool } from '@leyyo/core/testing';
 import '@leyyo/app-infra';
 import { health } from '@leyyo/app-infra';
 import {
@@ -21,44 +22,44 @@ afterEach(() => {
 });
 
 describe('[5.1] health checks', () => {
-  it('[5.1.1] every connection gets a non-critical check once @leyyo/app-infra is loaded', async () => {
+  test('[5.1.1] every connection gets a non-critical check once @leyyo/app-infra is loaded', async () => {
     config.load({ sources: [testTool.source()] });
     const main = FakeLegacy.create('main').configure({}).attach();
     const host = new LegacyHost();
     await host.connect();
-    expect((await health.check()).components['legacy-main']).toMatchObject({
+    testMatch.like((await health.check()).components['legacy-main'], {
       status: 'UP',
       critical: false,
     });
-    expect(main.native.calls).toContain('check');
+    assert.ok(main.native.calls.includes('check'));
     await main.close();
     await host.close();
   });
 
-  it('[5.1.2] ping fails on a closed connection', async () => {
+  test('[5.1.2] ping fails on a closed connection', async () => {
     const db = FakeLegacy.create('closed').configure({}).attach();
-    await expect(db.ping()).rejects.toThrow(LegacyUnavailableError);
+    await assert.rejects(db.ping(), LegacyUnavailableError);
   });
-  it('[5.1.6] a refused right or a timed-out operation fails that call only; the connection stays up', async () => {
+  test('[5.1.6] a refused right or a timed-out operation fails that call only; the connection stays up', async () => {
     config.load({ sources: [testTool.source()] });
     const ftp = FakeLegacy.create('ftp').configure({}).optional().attach();
     const host = new LegacyHost();
     await host.connect();
     ftp.native.next = fakeLibraryError('auth', 'permission denied');
     const denied = await testTool.rejectionOf(ftp.echo('hi'));
-    expect(denied).toBeInstanceOf(LegacyAuthenticationError);
-    expect(denied).not.toBeInstanceOf(ServiceUnavailableError);
-    expect((denied as LegacyAuthenticationError).params['$status']).toBeUndefined();
+    assert.ok(denied instanceof LegacyAuthenticationError);
+    assert.ok(!(denied instanceof ServiceUnavailableError));
+    assert.equal(denied.params['$status'], undefined);
     ftp.native.next = fakeLibraryError('timeout', 'timed out');
     const late = await testTool.rejectionOf(ftp.echo('hi'));
-    expect(late).toBeInstanceOf(LegacyTimeoutError);
-    expect((late as LegacyTimeoutError).params['$status']).toBe(504);
-    expect(connections.find('legacy', 'ftp')?.isUp).toBe(true);
-    expect(await ftp.echo('hi')).toBe('hi');
+    assert.ok(late instanceof LegacyTimeoutError);
+    assert.equal(late.params['$status'], 504);
+    assert.equal(connections.find('legacy', 'ftp')?.isUp, true);
+    assert.equal(await ftp.echo('hi'), 'hi');
     await host.close();
   });
 
-  it('[5.1.7] an unavailable error that is not the system of the connection leaves the connection up', async () => {
+  test('[5.1.7] an unavailable error that is not the system of the connection leaves the connection up', async () => {
     config.load({ sources: [testTool.source()] });
     const ftp = FakeLegacy.create('ftp').configure({}).optional().attach();
     const host = new LegacyHost();
@@ -66,11 +67,11 @@ describe('[5.1] health checks', () => {
     // As a stream of the caller would fail inside a transfer: another service is down.
     const foreign = new ServiceUnavailableError();
     ftp.native.next = foreign;
-    expect(await testTool.rejectionOf(ftp.echo('hi'))).toBe(foreign);
-    expect(connections.find('legacy', 'ftp')?.isUp).toBe(true);
+    assert.equal(await testTool.rejectionOf(ftp.echo('hi')), foreign);
+    assert.equal(connections.find('legacy', 'ftp')?.isUp, true);
     ftp.native.next = fakeLibraryError('unavailable', 'reset');
-    await expect(ftp.echo('hi')).rejects.toBeInstanceOf(LegacyUnavailableError);
-    expect(connections.find('legacy', 'ftp')?.isUp).toBe(false);
+    await assert.rejects(ftp.echo('hi'), LegacyUnavailableError);
+    assert.equal(connections.find('legacy', 'ftp')?.isUp, false);
     await host.close();
   });
 });

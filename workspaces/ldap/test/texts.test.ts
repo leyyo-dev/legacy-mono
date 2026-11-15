@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest';
+import { describe, test } from 'vitest';
+import { testMatch } from '@leyyo/core/testing';
 import { LegacyLdapScopeItems } from '@leyyo/legacy-ldap';
 import en from '../src/assets/i18n/en.json' with { type: 'json' };
 
@@ -6,8 +7,8 @@ import en from '../src/assets/i18n/en.json' with { type: 'json' };
 const texts = en as Record<string, Record<string, string> | undefined>;
 
 describe('[4.1] en texts', () => {
-  it('[4.1.1] every scope has a text', () => {
+  test('[4.1.1] every scope has a text', () => {
     const scopes = texts['leyyo.legacy.ldap.LegacyLdapScope'] ?? {};
-    expect(Object.keys(scopes).sort()).toEqual([...LegacyLdapScopeItems].sort());
+    testMatch.same(Object.keys(scopes).sort(), [...LegacyLdapScopeItems].sort());
   });
 });

@@ -1,16 +1,18 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, test } from 'vitest';
+import { strict as assert } from 'node:assert';
+import { testMatch } from '@leyyo/core/testing';
 import { testTemp } from '../../../vitest.temp.ts';
 
 describe('[9.1] test temp folders', () => {
-  it('[9.1.1] each test file runs in a temp folder of its own, named after this repository', () => {
-    expect(testTemp.prefix).toBe('leyyo-test-legacy-mono-');
-    expect(path.basename(os.tmpdir()).startsWith(testTemp.prefix)).toBe(true);
+  test('[9.1.1] each test file runs in a temp folder of its own, named after this repository', () => {
+    assert.equal(testTemp.prefix, 'leyyo-test-legacy-mono-');
+    assert.equal(path.basename(os.tmpdir()).startsWith(testTemp.prefix), true);
   });
 
-  it('[9.1.2] a run sweeps the folders of this repository left a day ago; the rest stay', () => {
+  test('[9.1.2] a run sweeps the folders of this repository left a day ago; the rest stay', () => {
     const outer = fs.mkdtempSync(path.join(os.tmpdir(), 'outer-'));
     const old = path.join(outer, `${testTemp.prefix}old`);
     const fresh = path.join(outer, `${testTemp.prefix}new`);
@@ -24,14 +26,12 @@ describe('[9.1] test temp folders', () => {
     for (const item of [old, other, file]) {
       fs.utimesSync(item, twoDaysAgo, twoDaysAgo);
     }
-    expect(testTemp.sweep(outer)).toEqual([old]);
-    expect([old, fresh, other, file].map((p) => fs.existsSync(p))).toEqual([
-      false,
-      true,
-      true,
-      true,
-    ]);
-    expect(testTemp.sweep(path.join(outer, 'missing'))).toEqual([]);
-    expect(path.basename(testTemp.create(outer)).startsWith(testTemp.prefix)).toBe(true);
+    testMatch.same(testTemp.sweep(outer), [old]);
+    testMatch.same(
+      [old, fresh, other, file].map((p) => fs.existsSync(p)),
+      [false, true, true, true],
+    );
+    testMatch.same(testTemp.sweep(path.join(outer, 'missing')), []);
+    assert.equal(path.basename(testTemp.create(outer)).startsWith(testTemp.prefix), true);
   });
 });

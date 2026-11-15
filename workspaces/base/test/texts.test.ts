@@ -1,4 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { describe, test } from 'vitest';
+import { strict as assert } from 'node:assert';
+import { testMatch } from '@leyyo/core/testing';
 import {
   LegacyAuthenticationError,
   LegacyConflictError,
@@ -16,7 +18,7 @@ import en from '../src/assets/i18n/en.json' with { type: 'json' };
 const texts = en as Record<string, Record<string, string> | undefined>;
 
 describe('[2.1] en texts', () => {
-  it('[2.1.1] every error class has a text', () => {
+  test('[2.1.1] every error class has a text', () => {
     const errors = texts['leyyo.legacy.error'] ?? {};
     const classes = [
       LegacyAuthenticationError,
@@ -29,13 +31,13 @@ describe('[2.1] en texts', () => {
       LegacyUnavailableError,
     ];
     for (const cls of classes) {
-      expect(errors[cls.name], cls.name).toBeTypeOf('string');
+      assert.equal(typeof errors[cls.name], 'string', cls.name);
     }
-    expect(Object.keys(errors).sort()).toEqual(classes.map((c) => c.name).sort());
+    testMatch.same(Object.keys(errors).sort(), classes.map((c) => c.name).sort());
   });
 
-  it('[2.1.2] every file type has a text', () => {
+  test('[2.1.2] every file type has a text', () => {
     const types = texts['leyyo.legacy.LegacyFileType'] ?? {};
-    expect(Object.keys(types).sort()).toEqual([...LegacyFileTypeItems].sort());
+    testMatch.same(Object.keys(types).sort(), [...LegacyFileTypeItems].sort());
   });
 });

@@ -1,6 +1,6 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, test } from 'vitest';
 import { sourceHooks, type SourceOpened } from '@leyyo/core';
-import { testTool } from '@leyyo/core/testing';
+import { testMatch, testTool } from '@leyyo/core/testing';
 import { legacies } from '@leyyo/legacy';
 import { FakeLegacy } from './fake.ts';
 
@@ -13,7 +13,7 @@ afterEach(() => {
 });
 
 describe('[8.1] hooks (docs/hooks.md)', () => {
-  it('[8.1.1] a hook object and a transport get opened and closed', async () => {
+  test('[8.1.1] a hook object and a transport get opened and closed', async () => {
     const opened: SourceOpened[] = [];
     const transport = testTool.transport();
     legacies.hook({ opened: (e) => void opened.push(e) });
@@ -22,7 +22,7 @@ describe('[8.1] hooks (docs/hooks.md)', () => {
     await db.connect();
     await db.close();
     await testTool.settle();
-    expect(opened[0]).toMatchObject({
+    testMatch.like(opened[0], {
       area: 'legacy',
       tech: 'fake',
       name: 'files',
@@ -32,7 +32,10 @@ describe('[8.1] hooks (docs/hooks.md)', () => {
       omitted: [],
       hasNative: false,
     });
-    expect(transport.sent.map((s) => s.channel)).toEqual(['legacy.opened', 'legacy.closed']);
-    expect(transport.sent[0]?.data).toEqual(opened[0]);
+    testMatch.same(
+      transport.sent.map((s) => s.channel),
+      ['legacy.opened', 'legacy.closed'],
+    );
+    testMatch.same(transport.sent[0]?.data, opened[0]);
   });
 });

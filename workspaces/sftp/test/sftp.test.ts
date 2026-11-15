@@ -2,9 +2,10 @@ import { mkdir, readdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
 import { text } from 'node:stream/consumers';
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, test, vi } from 'vitest';
+import { strict as assert } from 'node:assert';
 import { config, envSource } from '@leyyo/core';
-import { testTool } from '@leyyo/core/testing';
+import { testMatch, testTool } from '@leyyo/core/testing';
 import {
   LegacyAuthenticationError,
   LegacyConflictError,
@@ -59,110 +60,114 @@ function filesSuite(id: number, attach: (name: string) => LegacySftp, root: stri
       await sftp.close();
     });
 
-    it(`[${n}.1.1] writes and reads text and bytes`, async () => {
+    test(`[${n}.1.1] writes and reads text and bytes`, async () => {
       await sftp.write(at('a.txt'), 'hello');
-      expect(Buffer.from(await sftp.read(at('a.txt'))).toString()).toBe('hello');
+      assert.equal(Buffer.from(await sftp.read(at('a.txt'))).toString(), 'hello');
       await sftp.write(at('b.bin'), new Uint8Array([1, 2, 3]));
-      expect([...(await sftp.read(at('b.bin')))]).toEqual([1, 2, 3]);
-      expect(await sftp.stat(at('a.txt'))).toMatchObject({
+      testMatch.same([...(await sftp.read(at('b.bin')))], [1, 2, 3]);
+      testMatch.like(await sftp.stat(at('a.txt')), {
         name: 'a.txt',
         path: at('a.txt'),
         type: 'file',
         size: 5,
       });
-      expect((await sftp.stat(at('a.txt')))?.modifiedAt).toBeInstanceOf(Date);
-      expect(await sftp.exists(at('a.txt'))).toBe(true);
-      expect(await sftp.exists(at('none.txt'))).toBe(false);
-      expect(await sftp.stat(at('none.txt'))).toBeUndefined();
+      assert.ok((await sftp.stat(at('a.txt')))?.modifiedAt instanceof Date);
+      assert.equal(await sftp.exists(at('a.txt')), true);
+      assert.equal(await sftp.exists(at('none.txt')), false);
+      assert.equal(await sftp.stat(at('none.txt')), undefined);
     });
 
-    it(`[${n}.1.2] writes a stream and reads one`, async () => {
+    test(`[${n}.1.2] writes a stream and reads one`, async () => {
       await sftp.write(at('s.txt'), Readable.from([Buffer.from('a'), Buffer.from('b')]));
-      expect(await text(await sftp.readStream(at('s.txt')))).toBe('ab');
-      await expect(sftp.readStream(at('none.txt'))).rejects.toThrow(LegacyNotFoundError);
+      assert.equal(await text(await sftp.readStream(at('s.txt'))), 'ab');
+      await assert.rejects(sftp.readStream(at('none.txt')), LegacyNotFoundError);
     });
 
-    it(`[${n}.1.3] replaces a file; with canOverwrite false refuses it`, async () => {
+    test(`[${n}.1.3] replaces a file; with canOverwrite false refuses it`, async () => {
       await sftp.write(at('o.txt'), 'one');
       await sftp.write(at('o.txt'), 'two');
-      expect(Buffer.from(await sftp.read(at('o.txt'))).toString()).toBe('two');
+      assert.equal(Buffer.from(await sftp.read(at('o.txt'))).toString(), 'two');
       const error = await testTool.rejectionOf(
         sftp.write(at('o.txt'), 'three', { canOverwrite: false }),
       );
-      expect(error).toBeInstanceOf(LegacyConflictError);
-      expect((error as LegacyConflictError).params).toMatchObject({ op: 'write' });
-      expect(Buffer.from(await sftp.read(at('o.txt'))).toString()).toBe('two');
+      assert.ok(error instanceof LegacyConflictError);
+      testMatch.like(error.params, { op: 'write' });
+      assert.equal(Buffer.from(await sftp.read(at('o.txt'))).toString(), 'two');
       await sftp.write(at('new.txt'), 'new', { canOverwrite: false });
-      expect(Buffer.from(await sftp.read(at('new.txt'))).toString()).toBe('new');
+      assert.equal(Buffer.from(await sftp.read(at('new.txt'))).toString(), 'new');
     });
 
-    it(`[${n}.1.4] lists a folder in name order, without temporary files`, async () => {
+    test(`[${n}.1.4] lists a folder in name order, without temporary files`, async () => {
       await sftp.mkdir(at('list/sub'));
       await sftp.write(at('list/b.txt'), 'bb');
       await sftp.write(at('list/a.txt'), 'a');
       const entries = await sftp.list(at('list'));
-      expect(entries.map((i) => [i.name, i.path, i.type, i.size])).toEqual([
-        ['a.txt', at('list/a.txt'), 'file', 1],
-        ['b.txt', at('list/b.txt'), 'file', 2],
-        ['sub', at('list/sub'), 'directory', 0],
-      ]);
-      expect((await sftp.list('')).some((i) => i.name === run && i.type === 'directory')).toBe(
+      testMatch.same(
+        entries.map((i) => [i.name, i.path, i.type, i.size]),
+        [
+          ['a.txt', at('list/a.txt'), 'file', 1],
+          ['b.txt', at('list/b.txt'), 'file', 2],
+          ['sub', at('list/sub'), 'directory', 0],
+        ],
+      );
+      assert.equal(
+        (await sftp.list('')).some((i) => i.name === run && i.type === 'directory'),
         true,
       );
-      await expect(sftp.list(at('none'))).rejects.toThrow(LegacyNotFoundError);
+      await assert.rejects(sftp.list(at('none')), LegacyNotFoundError);
     });
 
-    it(`[${n}.1.5] creates folders with their parents; a file in the way is a conflict`, async () => {
+    test(`[${n}.1.5] creates folders with their parents; a file in the way is a conflict`, async () => {
       await sftp.mkdir(at('m/x/y'));
       await sftp.mkdir(at('m/x/y'));
-      expect((await sftp.stat(at('m/x/y')))?.type).toBe('directory');
+      assert.equal((await sftp.stat(at('m/x/y')))?.type, 'directory');
       await sftp.write(at('m/file'), 'f');
-      await expect(sftp.mkdir(at('m/file/z'))).rejects.toThrow(LegacyConflictError);
+      await assert.rejects(sftp.mkdir(at('m/file/z')), LegacyConflictError);
     });
 
-    it(`[${n}.1.6] renames; an existing target is a conflict, a missing source not found`, async () => {
+    test(`[${n}.1.6] renames; an existing target is a conflict, a missing source not found`, async () => {
       await sftp.write(at('r1.txt'), '1');
       await sftp.rename(at('r1.txt'), at('r2.txt'));
-      expect(await sftp.exists(at('r1.txt'))).toBe(false);
+      assert.equal(await sftp.exists(at('r1.txt')), false);
       await sftp.write(at('r3.txt'), '3');
-      await expect(sftp.rename(at('r2.txt'), at('r3.txt'))).rejects.toThrow(LegacyConflictError);
-      await expect(sftp.rename(at('none.txt'), at('r4.txt'))).rejects.toThrow(LegacyNotFoundError);
+      await assert.rejects(sftp.rename(at('r2.txt'), at('r3.txt')), LegacyConflictError);
+      await assert.rejects(sftp.rename(at('none.txt'), at('r4.txt')), LegacyNotFoundError);
     });
 
-    it(`[${n}.1.7] removes files and empty folders; missing ones are fine`, async () => {
+    test(`[${n}.1.7] removes files and empty folders; missing ones are fine`, async () => {
       await sftp.mkdir(at('d'));
       await sftp.write(at('d/f.txt'), 'f');
-      await expect(sftp.rmdir(at('d'))).rejects.toThrow(LegacyConflictError);
+      await assert.rejects(sftp.rmdir(at('d')), LegacyConflictError);
       await sftp.remove(at('d/f.txt'));
       await sftp.remove(at('d/f.txt'));
       await sftp.rmdir(at('d'));
       await sftp.rmdir(at('d'));
-      expect(await sftp.exists(at('d'))).toBe(false);
+      assert.equal(await sftp.exists(at('d')), false);
     });
 
-    it(`[${n}.1.8] a missing file or folder is not found`, async () => {
-      await expect(sftp.read(at('none.txt'))).rejects.toThrow(LegacyNotFoundError);
-      await expect(sftp.write(at('none/a.txt'), 'a')).rejects.toThrow(LegacyNotFoundError);
+    test(`[${n}.1.8] a missing file or folder is not found`, async () => {
+      await assert.rejects(sftp.read(at('none.txt')), LegacyNotFoundError);
+      await assert.rejects(sftp.write(at('none/a.txt'), 'a'), LegacyNotFoundError);
     });
 
-    it(`[${n}.1.9] tells a symbolic link apart`, async () => {
+    test(`[${n}.1.9] tells a symbolic link apart`, async () => {
       await sftp.write(at('target.txt'), 't');
       const cwd = root === '' ? run : `${root}/${run}`;
-      expect((await sftp.exec('ln -s target.txt link.txt', { cwd })).code).toBe(0);
-      expect((await sftp.stat(at('link.txt')))?.type).toBe('symlink');
+      assert.equal((await sftp.exec('ln -s target.txt link.txt', { cwd })).code, 0);
+      assert.equal((await sftp.stat(at('link.txt')))?.type, 'symlink');
     });
 
-    it(`[${n}.1.10] ping proves the SFTP channel answers`, async () => {
-      await expect(sftp.ping()).resolves.toBeUndefined();
+    test(`[${n}.1.10] ping proves the SFTP channel answers`, async () => {
+      await assert.doesNotReject(sftp.ping());
     });
 
-    it(`[${n}.1.11] refuses absolute paths and .. as request errors`, async () => {
-      await expect(sftp.read('/etc/passwd')).rejects.toThrow(LegacyRequestError);
-      await expect(sftp.read('a/../../b')).rejects.toThrow(LegacyRequestError);
-      await expect(sftp.write('', 'x')).rejects.toThrow(LegacyRequestError);
-      await expect(sftp.remove('./')).rejects.toThrow(LegacyRequestError);
+    test(`[${n}.1.11] refuses absolute paths and .. as request errors`, async () => {
+      await assert.rejects(sftp.read('/etc/passwd'), LegacyRequestError);
+      await assert.rejects(sftp.read('a/../../b'), LegacyRequestError);
+      await assert.rejects(sftp.write('', 'x'), LegacyRequestError);
+      await assert.rejects(sftp.remove('./'), LegacyRequestError);
       const error = await testTool.rejectionOf(sftp.read('/etc/passwd'));
-      expect((error as LegacyRequestError).params).toMatchObject({
+      testMatch.like((error as LegacyRequestError).params, {
         op: 'read',
         path: '/etc/passwd',
       });
@@ -209,41 +214,45 @@ describe('[3] fake SFTP server', () => {
   filesSuite(4, (name) => LegacySftp.create(name).configure(optionsOf('files/')).attach(), 'files');
 
   describe('[3.2] connection', () => {
-    it('[3.2.1] opens the SFTP channel again after a drop', async () => {
+    test('[3.2.1] opens the SFTP channel again after a drop', async () => {
       const sftp = LegacySftp.create('drop').configure(optionsOf('files')).attach();
       await sftp.connect();
       await sftp.write('d.txt', 'd');
       server.drop();
       await vi.waitFor(async () => {
-        expect(Buffer.from(await sftp.read('d.txt')).toString()).toBe('d');
+        assert.equal(Buffer.from(await sftp.read('d.txt')).toString(), 'd');
       });
       await sftp.remove('d.txt');
       await sftp.close();
     });
 
-    it('[3.2.2] the root is an existing folder', async () => {
+    test('[3.2.2] the root is an existing folder', async () => {
       const missing = LegacySftp.create('missing').configure(optionsOf('none')).attach();
-      expect(await testTool.rejectionCodeOf(missing.connect())).toBe(
+      assert.equal(
+        await testTool.rejectionCodeOf(missing.connect()),
         'leyyo.legacy.sftp.invalid-root',
       );
-      expect(missing.isConnected).toBe(false);
+      assert.equal(missing.isConnected, false);
       const file = LegacySftp.create('file').configure(optionsOf('plain.txt')).attach();
-      expect(await testTool.rejectionCodeOf(file.connect())).toBe('leyyo.legacy.sftp.invalid-root');
+      assert.equal(
+        await testTool.rejectionCodeOf(file.connect()),
+        'leyyo.legacy.sftp.invalid-root',
+      );
     });
 
-    it('[3.2.3] nothing runs before connect', async () => {
+    test('[3.2.3] nothing runs before connect', async () => {
       const sftp = LegacySftp.create('closed').configure(optionsOf()).attach();
-      await expect(sftp.list()).rejects.toThrow(LegacyUnavailableError);
+      await assert.rejects(sftp.list(), LegacyUnavailableError);
     });
 
-    it('[3.2.4] a wrong password is LegacyAuthenticationError', async () => {
+    test('[3.2.4] a wrong password is LegacyAuthenticationError', async () => {
       const sftp = LegacySftp.create('wrong')
         .configure({ ...optionsOf(), password: 'wrong' })
         .attach();
-      await expect(sftp.connect()).rejects.toThrow(LegacyAuthenticationError);
+      await assert.rejects(sftp.connect(), LegacyAuthenticationError);
     });
 
-    it('[3.2.5] a timeout of the connection fails a slow operation', async () => {
+    test('[3.2.5] a timeout of the connection fails a slow operation', async () => {
       const sftp = LegacySftp.create('slow')
         .configure({ ...optionsOf(), timeoutMs: 1 })
         .attach();
@@ -253,21 +262,24 @@ describe('[3] fake SFTP server', () => {
           testTool.rejectionOf(sftp.write('slow.txt', 'x'.repeat(1_000_000))),
         ),
       );
-      expect(results.some((r) => r instanceof LegacyTimeoutError)).toBe(true);
+      assert.equal(
+        results.some((r) => r instanceof LegacyTimeoutError),
+        true,
+      );
       await sftp.close();
     });
 
-    it('[3.2.6] $leyyo.channel() gives the SFTP channel, again after a drop', async () => {
+    test('[3.2.6] $leyyo.channel() gives the SFTP channel, again after a drop', async () => {
       const sftp = LegacySftp.create('channel')
         .configure(optionsOf('files'))
         .native({ keepaliveInterval: 0 })
         .attach();
-      await expect(sftp.$leyyo.channel()).rejects.toThrow(LegacyUnavailableError);
+      await assert.rejects(sftp.$leyyo.channel(), LegacyUnavailableError);
       await sftp.connect();
-      expect(sftp.$leyyo.options().root).toBe('files');
-      expect(sftp.$leyyo.library).toEqual({ keepaliveInterval: 0 });
+      assert.equal(sftp.$leyyo.options().root, 'files');
+      testMatch.same(sftp.$leyyo.library, { keepaliveInterval: 0 });
       const channel = await sftp.$leyyo.channel();
-      expect(await sftp.$leyyo.channel()).toBe(channel);
+      assert.equal(await sftp.$leyyo.channel(), channel);
       // Its paths are the server's: the root is not added.
       const isFolder = (wrapper: typeof channel, path: string): Promise<boolean> =>
         new Promise((resolve) => {
@@ -275,18 +287,18 @@ describe('[3] fake SFTP server', () => {
             resolve(e === undefined && stats.isDirectory());
           });
         });
-      expect(await isFolder(channel, 'files')).toBe(true);
+      assert.equal(await isFolder(channel, 'files'), true);
       server.drop();
       await vi.waitFor(async () => {
         const again = await sftp.$leyyo.channel();
-        expect(again).not.toBe(channel);
-        expect(await isFolder(again, 'files')).toBe(true);
+        assert.notEqual(again, channel);
+        assert.equal(await isFolder(again, 'files'), true);
       });
       await sftp.close();
-      await expect(sftp.$leyyo.channel()).rejects.toThrow(LegacyUnavailableError);
+      await assert.rejects(sftp.$leyyo.channel(), LegacyUnavailableError);
     });
 
-    it('[3.2.7] a timed out write stops its transfer and removes its temporary file', async () => {
+    test('[3.2.7] a timed out write stops its transfer and removes its temporary file', async () => {
       const sftp = LegacySftp.create('stalled')
         .configure({ ...optionsOf('files'), timeoutMs: 300 })
         .attach();
@@ -295,20 +307,23 @@ describe('[3] fake SFTP server', () => {
       const body = new Readable({ read: () => undefined });
       body.push('partial');
       const error = await testTool.rejectionOf(sftp.write('stalled.txt', body));
-      expect(error).toBeInstanceOf(LegacyTimeoutError);
-      expect((error as LegacyTimeoutError).params).toMatchObject({ op: 'write' });
+      assert.ok(error instanceof LegacyTimeoutError);
+      testMatch.like(error.params, { op: 'write' });
       await vi.waitFor(async () => {
         const names = await readdir(join(server.folder, 'files'));
-        expect(names.filter((i) => i.includes('stalled'))).toEqual([]);
+        testMatch.same(
+          names.filter((i) => i.includes('stalled')),
+          [],
+        );
       });
-      expect(body.destroyed).toBe(true);
+      assert.equal(body.destroyed, true);
       // Nothing is moved into place later.
       await testTool.settle(100);
-      expect(await sftp.exists('stalled.txt')).toBe(false);
+      assert.equal(await sftp.exists('stalled.txt'), false);
       await sftp.close();
     });
 
-    it('[3.2.8] a temporary file left by a dropped connection is removed after the next connect', async () => {
+    test('[3.2.8] a temporary file left by a dropped connection is removed after the next connect', async () => {
       const sftp = LegacySftp.create('left').configure(optionsOf('files')).attach();
       await sftp.connect();
       const temps = async (): Promise<string[]> =>
@@ -317,25 +332,25 @@ describe('[3] fake SFTP server', () => {
       body.push('partial');
       const pending = testTool.rejectionOf(sftp.write('left.txt', body));
       await vi.waitFor(async () => {
-        expect(await temps()).toHaveLength(1);
+        assert.equal((await temps()).length, 1);
       });
       server.drop();
       await testTool.settle(100);
       // The body fails once the channel is gone: the write cannot remove its temporary file now.
       body.destroy(new Error('source failed'));
-      expect(await pending).toBeInstanceOf(Error);
-      expect(await temps()).toHaveLength(1);
+      assert.ok((await pending) instanceof Error);
+      assert.equal((await temps()).length, 1);
       // The next operation connects again and removes it.
       await vi.waitFor(async () => {
-        expect(await sftp.exists('left.txt')).toBe(false);
+        assert.equal(await sftp.exists('left.txt'), false);
       });
       await vi.waitFor(async () => {
-        expect(await temps()).toEqual([]);
+        testMatch.same(await temps(), []);
       });
       await sftp.close();
     });
 
-    it('[3.2.9] a write on a server that went silent times out; its temporary file goes after the reconnect', async () => {
+    test('[3.2.9] a write on a server that went silent times out; its temporary file goes after the reconnect', async () => {
       const dead = await startFakeSshServer();
       await mkdir(join(dead.folder, 'files'));
       const sftp = LegacySftp.create('silent-cleanup')
@@ -354,16 +369,16 @@ describe('[3] fake SFTP server', () => {
         body.push('partial');
         const pending = testTool.rejectionOf(sftp.write('silent.txt', body));
         await vi.waitFor(async () => {
-          expect(await readdir(join(dead.folder, 'files'))).toHaveLength(1);
+          assert.equal((await readdir(join(dead.folder, 'files'))).length, 1);
         });
         dead.freeze();
-        expect(await pending).toBeInstanceOf(LegacyTimeoutError);
+        assert.ok((await pending) instanceof LegacyTimeoutError);
         // Keepalive drops the silent connection; the next operation connects again (to a socket
         // of its own, which answers) and removes the temporary file.
         await vi.waitFor(
           async () => {
-            expect(await sftp.exists('silent.txt')).toBe(false);
-            expect(await readdir(join(dead.folder, 'files'))).toEqual([]);
+            assert.equal(await sftp.exists('silent.txt'), false);
+            testMatch.same(await readdir(join(dead.folder, 'files')), []);
           },
           { timeout: 4_000, interval: 100 },
         );
@@ -376,9 +391,9 @@ describe('[3] fake SFTP server', () => {
 });
 
 describe('[5.1] errors without a server', () => {
-  it('[5.1.1] maps the SFTP status codes, then the errors of SSH', () => {
+  test('[5.1.1] maps the SFTP status codes, then the errors of SSH', () => {
     const sftp = LegacySftp.create().configure({ host: 'h', user: 'u' }).attach();
-    const cases: [Error, unknown][] = [
+    const cases: [Error, abstract new (...args: never[]) => object][] = [
       [statusError(2), LegacyNotFoundError],
       [statusError(3), LegacyAuthenticationError],
       [statusError(4), LegacySystemError],
@@ -392,7 +407,7 @@ describe('[5.1] errors without a server', () => {
       [Object.assign(new Error('refused'), { code: 'ECONNREFUSED' }), LegacyUnavailableError],
     ];
     for (const [error, cls] of cases) {
-      expect(sftp.mapError(error), error.message).toBeInstanceOf(cls);
+      assert.ok(sftp.mapError(error) instanceof cls, error.message);
     }
   });
 });
@@ -403,7 +418,7 @@ describe('[5.2] config', () => {
     vi.unstubAllEnvs();
   });
 
-  it('[5.2.1] the main connection reads LEGACY_SFTP_*, another name its own keys', () => {
+  test('[5.2.1] the main connection reads LEGACY_SFTP_*, another name its own keys', () => {
     // The keys of the server suite may be set; the defaults are checked here.
     vi.stubEnv('LEGACY_SFTP_PORT', undefined);
     vi.stubEnv('LEGACY_SFTP_ROOT', undefined);
@@ -420,14 +435,14 @@ describe('[5.2] config', () => {
     const main = LegacySftp.create().configure(LEGACY_SFTP_CONFIG).attach();
     const inbox = LegacySftp.create('inbox').configure(LEGACY_SFTP_CONFIG).attach();
     config.load({ sources: [envSource()] });
-    expect(main.$leyyo.options()).toMatchObject({
+    testMatch.like(main.$leyyo.options(), {
       host: 'one',
       port: 22,
       user: 'ada',
       password: 'secret',
     });
-    expect(main.$leyyo.options().root).toBeUndefined();
-    expect(inbox.$leyyo.options()).toMatchObject({
+    assert.equal(main.$leyyo.options().root, undefined);
+    testMatch.like(inbox.$leyyo.options(), {
       host: 'two',
       port: 2222,
       user: 'bob',
@@ -438,13 +453,13 @@ describe('[5.2] config', () => {
     });
   });
 
-  it('[5.2.2] never falls back to LEGACY_SSH_*', () => {
+  test('[5.2.2] never falls back to LEGACY_SSH_*', () => {
     vi.stubEnv('LEGACY_SFTP_HOST', undefined);
     vi.stubEnv('LEGACY_SFTP_USER', undefined);
     vi.stubEnv('LEGACY_SSH_HOST', 'ssh-host');
     vi.stubEnv('LEGACY_SSH_USER', 'ssh-user');
     const sftp = LegacySftp.create().configure(LEGACY_SFTP_CONFIG).attach();
     config.load({ sources: [envSource()] });
-    expect(() => sftp.$leyyo.options()).toThrow();
+    assert.throws(() => sftp.$leyyo.options());
   });
 });

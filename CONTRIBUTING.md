@@ -46,6 +46,10 @@ package's `src/fqn.ts` (`FQN.of('X')`, prefix `leyyo.legacy`), made with `leyyo 
 
 - Vitest; tests live in each package's `test/` folder as `*.test.ts`, with hierarchical ids
   (`[1.1.2] ...`).
+- `describe`/`test` are imported from `vitest` (never `it`); assertions use `node:assert`
+  (`import { strict as assert } from 'node:assert'`), and `testMatch` of `@leyyo/core/testing`
+  where it has no form (`same`, `like`, `error`, `anyOf`, `text`, `someOf`). Never Vitest's
+  `expect`; ESLint asks for `test` and for an assertion in every test.
 - Test runs are quiet: test workers write nothing to stdout (`vitest.setup.ts`).
 - Each test file runs in a temp folder of its own (`leyyo-test-legacy-mono-XXXXXX`, made by
   `vitest.setup.ts` with `testTemp` of `vitest.temp.ts`, set as `TMPDIR`), removed with everything

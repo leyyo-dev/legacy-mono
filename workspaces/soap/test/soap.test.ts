@@ -1,9 +1,10 @@
 import { Agent } from 'node:https';
 import { readFileSync } from 'node:fs';
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, test, vi } from 'vitest';
+import { strict as assert } from 'node:assert';
 import { config, ConfigLoadError, DeveloperError, envSource } from '@leyyo/core';
 import type { BaseError } from '@leyyo/core';
-import { testTool } from '@leyyo/core/testing';
+import { testMatch, testTool } from '@leyyo/core/testing';
 import {
   LegacyAuthenticationError,
   LegacyNotFoundError,
@@ -40,30 +41,30 @@ afterEach(async () => {
 });
 
 describe('[3.1] without a server', () => {
-  it('[3.1.1] basic and ws-security without a user stop connect', async () => {
+  test('[3.1.1] basic and ws-security without a user stop connect', async () => {
     for (const security of ['basic', 'ws-security'] as const) {
       const db = LegacySoap.create(security).configure({ wsdlUrl: WSDL_FILE, security }).attach();
       const error = await testTool.rejectionOf(db.connect());
-      expect(error).toBeInstanceOf(DeveloperError);
-      expect((error as DeveloperError).code).toBe('leyyo.legacy.soap.missing-user');
-      expect(db.isConnected).toBe(false);
+      assert.ok(error instanceof DeveloperError);
+      assert.equal(error.code, 'leyyo.legacy.soap.missing-user');
+      assert.equal(db.isConnected, false);
     }
   });
 
-  it('[3.1.2] a missing WSDL file is not found, one that does not parse a system error', async () => {
+  test('[3.1.2] a missing WSDL file is not found, one that does not parse a system error', async () => {
     const missing = LegacySoap.create('missing')
       .configure({ wsdlUrl: '/nowhere/service.wsdl' })
       .attach();
-    await expect(missing.connect()).rejects.toThrow(LegacyNotFoundError);
+    await assert.rejects(missing.connect(), LegacyNotFoundError);
     const broken = LegacySoap.create('broken').configure({ wsdlUrl: BROKEN_WSDL }).attach();
     const error = await testTool.rejectionOf(broken.connect());
-    expect(error).toBeInstanceOf(LegacySystemError);
-    expect((error as BaseError).params).toMatchObject({ connection: 'broken', op: 'connect' });
+    assert.ok(error instanceof LegacySystemError);
+    testMatch.like(error.params, { connection: 'broken', op: 'connect' });
   });
 
-  it('[3.1.3] maps faults by their code, then HTTP statuses, then network errors', () => {
+  test('[3.1.3] maps faults by their code, then HTTP statuses, then network errors', () => {
     const db = LegacySoap.create().configure({ wsdlUrl: WSDL_FILE }).attach();
-    const cases: [Error, unknown][] = [
+    const cases: [Error, abstract new (...args: never[]) => object][] = [
       [faultError({ faultcode: 'soap:Client', faultstring: 'bad' }), LegacyRequestError],
       [faultError({ faultcode: { $value: 'soap:Client.Input' } }), LegacyRequestError],
       [faultError({ faultcode: 'soap:Server', faultstring: 'down' }), LegacySystemError],
@@ -89,7 +90,7 @@ describe('[3.1] without a server', () => {
       [new Error('Cannot parse response'), LegacySystemError],
     ];
     for (const [error, cls] of cases) {
-      expect(db.mapError(error, 'call'), JSON.stringify(error)).toBeInstanceOf(cls);
+      assert.ok(db.mapError(error, 'call') instanceof cls, JSON.stringify(error));
     }
     const mapped = db.mapError(
       faultError({
@@ -98,7 +99,7 @@ describe('[3.1] without a server', () => {
       }),
       'call',
     );
-    expect(mapped.params).toMatchObject({
+    testMatch.like(mapped.params, {
       connection: 'main',
       op: 'call',
       faultCode: 'env:Sender',
@@ -108,12 +109,12 @@ describe('[3.1] without a server', () => {
     });
   });
 
-  it('[3.1.4] operations before connect is unavailable', () => {
+  test('[3.1.4] operations before connect is unavailable', () => {
     const db = LegacySoap.create().configure({ wsdlUrl: WSDL_FILE }).attach();
-    expect(() => db.operations()).toThrow(LegacyUnavailableError);
+    assert.throws(() => db.operations(), LegacyUnavailableError);
   });
 
-  it('[3.1.5] the agent, headers and timeouts reach the WSDL download and the calls alike', async () => {
+  test('[3.1.5] the agent, headers and timeouts reach the WSDL download and the calls alike', async () => {
     const wsdl = readFileSync(WSDL_FILE, 'utf8');
     const sent: Record<string, unknown>[] = [];
     const request = (options: Record<string, unknown>): Promise<unknown> => {
@@ -138,19 +139,22 @@ describe('[3.1] without a server', () => {
       .attach();
     await db.connect();
     const answer = await db.call<EchoResult>('Echo', { text: 'hi' });
-    expect(answer.result.text).toBe('hi');
-    expect(sent.map((o) => o['method'])).toEqual(['GET', 'POST']);
+    assert.equal(answer.result.text, 'hi');
+    testMatch.same(
+      sent.map((o) => o['method']),
+      ['GET', 'POST'],
+    );
     const [download, call] = sent as [Record<string, unknown>, Record<string, unknown>];
-    expect(download['httpsAgent']).toBeInstanceOf(Agent);
-    expect(call['httpsAgent']).toBe(download['httpsAgent']);
-    expect((download['httpsAgent'] as Agent).options).toMatchObject({ key: 'KEY', cert: 'CERT' });
-    expect(download['timeout']).toBe(1500);
-    expect(call['timeout']).toBe(2500);
-    expect(download['headers']).toMatchObject({ 'Api-Key': 'k1' });
-    expect(call['headers']).toMatchObject({ 'Api-Key': 'k1' });
+    assert.ok(download['httpsAgent'] instanceof Agent);
+    assert.equal(call['httpsAgent'], download['httpsAgent']);
+    testMatch.like(download['httpsAgent'].options, { key: 'KEY', cert: 'CERT' });
+    assert.equal(download['timeout'], 1500);
+    assert.equal(call['timeout'], 2500);
+    testMatch.like(download['headers'], { 'Api-Key': 'k1' });
+    testMatch.like(call['headers'], { 'Api-Key': 'k1' });
   });
 
-  it('[3.1.6] an httpsAgent of .native(...) is used without its tls, and tls wins over it', async () => {
+  test('[3.1.6] an httpsAgent of .native(...) is used without its tls, and tls wins over it', async () => {
     const wsdl = readFileSync(WSDL_FILE, 'utf8');
     const agents: unknown[] = [];
     const request = (options: Record<string, unknown>): Promise<unknown> => {
@@ -163,18 +167,18 @@ describe('[3.1] without a server', () => {
       .native({ request: request as never, httpsAgent: agent })
       .attach();
     await db.connect();
-    expect(agents).toEqual([agent]);
+    testMatch.same(agents, [agent]);
     const both = LegacySoap.create('both')
       .configure({ wsdlUrl: 'https://soap.example/echo?wsdl' })
       .native({ request: request as never, httpsAgent: agent, tls: { cert: 'CERT' } })
       .attach();
     await both.connect();
-    expect(agents[1]).toBeInstanceOf(Agent);
-    expect(agents[1]).not.toBe(agent);
+    assert.ok(agents[1] instanceof Agent);
+    assert.notEqual(agents[1], agent);
     agent.destroy();
   });
 
-  it('[3.1.7] credentials and headers go only to the origins of the WSDL and the service', async () => {
+  test('[3.1.7] credentials and headers go only to the origins of the WSDL and the service', async () => {
     const schema =
       '<xsd:schema xmlns:xsd="http://www.w3.org/2001/XMLSchema" targetNamespace="http://leyyo.test/extra">' +
       '<xsd:element name="Extra" type="xsd:string"/></xsd:schema>';
@@ -214,13 +218,13 @@ describe('[3.1] without a server', () => {
       .attach();
     await db.connect();
     await db.call('Echo', { text: 'hi' });
-    expect(headersOf('soap.example/echo')).toMatchObject({ 'Api-Key': 'k1' });
-    expect(headersOf('soap.example/echo')['Authorization']).toMatch(/^Basic /);
-    expect(sent.map((o) => String(o['url']))).toContain('http://schemas.other.example/extra.xsd');
-    expect(headersOf('extra.xsd')).not.toHaveProperty('Api-Key');
-    expect(headersOf('extra.xsd')).not.toHaveProperty('Authorization');
-    expect(headersOf('api.example/echo')).toMatchObject({ 'Api-Key': 'k1' });
-    expect(headersOf('api.example/echo')['Authorization']).toMatch(/^Basic /);
+    testMatch.like(headersOf('soap.example/echo'), { 'Api-Key': 'k1' });
+    assert.match(String(headersOf('soap.example/echo')['Authorization']), /^Basic /);
+    assert.ok(sent.map((o) => String(o['url'])).includes('http://schemas.other.example/extra.xsd'));
+    assert.ok(!('Api-Key' in headersOf('extra.xsd')));
+    assert.ok(!('Authorization' in headersOf('extra.xsd')));
+    testMatch.like(headersOf('api.example/echo'), { 'Api-Key': 'k1' });
+    assert.match(String(headersOf('api.example/echo')['Authorization']), /^Basic /);
     // A plain http service after an https WSDL never gets them.
     sent.length = 0;
     const plain = LegacySoap.create('plain')
@@ -237,11 +241,11 @@ describe('[3.1] without a server', () => {
     await plain.connect();
     await plain.call('Echo', { text: 'hi' });
     const call = sent.find((o) => o['method'] === 'POST')?.['headers'] ?? {};
-    expect(call).not.toHaveProperty('Api-Key');
-    expect(call).not.toHaveProperty('Authorization');
+    assert.ok(!Object.keys(call).includes('Api-Key'));
+    assert.ok(!Object.keys(call).includes('Authorization'));
   });
 
-  it('[3.1.8] a call and the WSDL download wait 60 seconds by default; 0 turns the limit off', async () => {
+  test('[3.1.8] a call and the WSDL download wait 60 seconds by default; 0 turns the limit off', async () => {
     const wsdl = readFileSync(WSDL_FILE, 'utf8');
     const sent: Record<string, unknown>[] = [];
     const request = (options: Record<string, unknown>): Promise<unknown> => {
@@ -264,7 +268,10 @@ describe('[3.1] without a server', () => {
       .attach();
     await db.connect();
     await db.call<EchoResult>('Echo', { text: 'hi' });
-    expect(sent.map((o) => o['timeout'])).toEqual([60_000, 60_000]);
+    testMatch.same(
+      sent.map((o) => o['timeout']),
+      [60_000, 60_000],
+    );
     sent.length = 0;
     const off = LegacySoap.create('no-limit')
       .configure({ ...given, timeoutMs: 0 })
@@ -272,7 +279,10 @@ describe('[3.1] without a server', () => {
       .attach();
     await off.connect();
     await off.call<EchoResult>('Echo', { text: 'hi' });
-    expect(sent.map((o) => o['timeout'])).toEqual([0, 0]);
+    testMatch.same(
+      sent.map((o) => o['timeout']),
+      [0, 0],
+    );
   });
 });
 
@@ -287,66 +297,69 @@ describe('[3.2] on a SOAP server in the process', () => {
     await server.stop();
   });
 
-  it('[3.2.1] loads a local WSDL, calls an operation at the endpoint and lists the operations', async () => {
+  test('[3.2.1] loads a local WSDL, calls an operation at the endpoint and lists the operations', async () => {
     const db = LegacySoap.create()
       .configure({ wsdlUrl: WSDL_FILE, endpoint: `${server.url}/echo` })
       .attach();
     await db.connect();
-    expect(legacies.get(LegacySoap)).toBe(db);
+    assert.equal(legacies.get(LegacySoap), db);
     const answer = await db.call<EchoResult>('Echo', { text: 'merhaba' });
-    expect(answer.result).toEqual({ text: 'merhaba' });
-    expect(answer.rawResponse).toContain('<');
-    expect(answer.rawResponse).toContain('merhaba');
-    expect(db.operations().map((o) => `${o.service}.${o.port}.${o.operation}`)).toEqual([
-      'EchoService.EchoPort.Echo',
-      'EchoService.EchoPort.ClientFault',
-      'EchoService.EchoPort.ServerFault',
-      'EchoService.EchoPort.Secure',
-      'EchoService.EchoPort.Slow',
-    ]);
-    expect(db.operations()[0]?.input).toBeDefined();
+    testMatch.same(answer.result, { text: 'merhaba' });
+    assert.ok(answer.rawResponse?.includes('<'));
+    assert.ok(answer.rawResponse?.includes('merhaba'));
+    testMatch.same(
+      db.operations().map((o) => `${o.service}.${o.port}.${o.operation}`),
+      [
+        'EchoService.EchoPort.Echo',
+        'EchoService.EchoPort.ClientFault',
+        'EchoService.EchoPort.ServerFault',
+        'EchoService.EchoPort.Secure',
+        'EchoService.EchoPort.Slow',
+      ],
+    );
+    assert.notEqual(db.operations()[0]?.input, undefined);
     await db.ping();
-    expect(server.methods.at(-1)).toBe('HEAD');
+    assert.equal(server.methods.at(-1), 'HEAD');
   });
 
-  it('[3.2.2] without an endpoint the calls go to the address of the WSDL', async () => {
+  test('[3.2.2] without an endpoint the calls go to the address of the WSDL', async () => {
     const db = LegacySoap.create().configure({ wsdlUrl: WSDL_FILE }).attach();
     await db.connect();
     const error = await testTool.rejectionOf(db.call('Echo', { text: 'x' }));
-    expect(error).toBeInstanceOf(LegacyUnavailableError);
-    expect((error as BaseError).params).toMatchObject({ connection: 'main', op: 'call' });
-    await expect(db.ping()).rejects.toThrow(LegacyUnavailableError);
+    assert.ok(error instanceof LegacyUnavailableError);
+    testMatch.like(error.params, { connection: 'main', op: 'call' });
+    await assert.rejects(db.ping(), LegacyUnavailableError);
   });
 
-  it('[3.2.3] loads the WSDL from the server', async () => {
+  test('[3.2.3] loads the WSDL from the server', async () => {
     const db = LegacySoap.create()
       .configure({ wsdlUrl: `${server.url}/echo?wsdl`, endpoint: `${server.url}/echo` })
       .attach();
     await db.connect();
-    expect((await db.call<EchoResult>('Echo', { text: 'a' })).result.text).toBe('a');
+    assert.equal((await db.call<EchoResult>('Echo', { text: 'a' })).result.text, 'a');
   });
 
-  it('[3.2.4] a fault of the client is a request error, one of the server a system error', async () => {
+  test('[3.2.4] a fault of the client is a request error, one of the server a system error', async () => {
     const db = LegacySoap.create()
       .configure({ wsdlUrl: WSDL_FILE, endpoint: `${server.url}/echo` })
       .attach();
     await db.connect();
     const client = await testTool.rejectionOf(db.call('ClientFault', { text: 'x' }));
-    expect(client).toBeInstanceOf(LegacyRequestError);
-    expect((client as BaseError).params).toMatchObject({
+    assert.ok(client instanceof LegacyRequestError);
+    testMatch.like(client.params, {
       op: 'call',
       faultCode: 'soap:Client',
       faultString: 'The text is wrong',
     });
     const system = await testTool.rejectionOf(db.call('ServerFault', { text: 'x' }));
-    expect(system).toBeInstanceOf(LegacySystemError);
-    expect((system as BaseError).params).toMatchObject({
+    assert.ok(system instanceof LegacySystemError);
+    testMatch.like(system.params, {
       faultCode: 'soap:Server',
       faultString: 'The database is down',
     });
   });
 
-  it('[3.2.5] basic sends the credentials with the WSDL and the calls; none is refused', async () => {
+  test('[3.2.5] basic sends the credentials with the WSDL and the calls; none is refused', async () => {
     const db = LegacySoap.create('basic')
       .configure({
         wsdlUrl: `${server.url}/secure?wsdl`,
@@ -357,14 +370,14 @@ describe('[3.2] on a SOAP server in the process', () => {
       })
       .attach();
     await db.connect();
-    expect((await db.call<EchoResult>('Echo', { text: 'b' })).result.text).toBe('b');
+    assert.equal((await db.call<EchoResult>('Echo', { text: 'b' })).result.text, 'b');
     await db.ping();
     const refused = LegacySoap.create('refused')
       .configure({ wsdlUrl: `${server.url}/secure?wsdl`, endpoint: `${server.url}/secure` })
       .attach();
     const error = await testTool.rejectionOf(refused.connect());
-    expect(error).toBeInstanceOf(LegacyAuthenticationError);
-    expect((error as BaseError).params).toMatchObject({ op: 'connect', status: 401 });
+    assert.ok(error instanceof LegacyAuthenticationError);
+    testMatch.like(error.params, { op: 'connect', status: 401 });
     const wrong = LegacySoap.create('wrong')
       .configure({
         wsdlUrl: WSDL_FILE,
@@ -375,11 +388,11 @@ describe('[3.2] on a SOAP server in the process', () => {
       })
       .attach();
     await wrong.connect();
-    await expect(wrong.call('Echo', { text: 'x' })).rejects.toThrow(LegacyAuthenticationError);
-    await expect(wrong.ping()).rejects.toThrow(LegacyAuthenticationError);
+    await assert.rejects(wrong.call('Echo', { text: 'x' }), LegacyAuthenticationError);
+    await assert.rejects(wrong.ping(), LegacyAuthenticationError);
   });
 
-  it('[3.2.6] ws-security sends a UsernameToken, as text or as a digest', async () => {
+  test('[3.2.6] ws-security sends a UsernameToken, as text or as a digest', async () => {
     for (const passwordType of ['text', 'digest'] as const) {
       const db = LegacySoap.create(`ws-${passwordType}`)
         .configure({
@@ -392,7 +405,7 @@ describe('[3.2] on a SOAP server in the process', () => {
         })
         .attach();
       await db.connect();
-      expect((await db.call<EchoResult>('Secure', { text: 'w' })).result.text).toBe(`${USER}:w`);
+      assert.equal((await db.call<EchoResult>('Secure', { text: 'w' })).result.text, `${USER}:w`);
     }
     const wrong = LegacySoap.create('ws-wrong')
       .configure({
@@ -405,21 +418,21 @@ describe('[3.2] on a SOAP server in the process', () => {
       .attach();
     await wrong.connect();
     const error = await testTool.rejectionOf(wrong.call('Secure', { text: 'w' }));
-    expect(error).toBeInstanceOf(LegacyAuthenticationError);
-    expect((error as BaseError).params).toMatchObject({ faultCode: 'wsse:FailedAuthentication' });
+    assert.ok(error instanceof LegacyAuthenticationError);
+    testMatch.like(error.params, { faultCode: 'wsse:FailedAuthentication' });
   });
 
-  it('[3.2.7] a call that takes too long fails with LegacyTimeoutError', async () => {
+  test('[3.2.7] a call that takes too long fails with LegacyTimeoutError', async () => {
     const db = LegacySoap.create()
       .configure({ wsdlUrl: WSDL_FILE, endpoint: `${server.url}/echo`, timeoutMs: 50 })
       .attach();
     await db.connect();
-    await expect(db.call('Slow', { text: 's' })).rejects.toThrow(LegacyTimeoutError);
+    await assert.rejects(db.call('Slow', { text: 's' }), LegacyTimeoutError);
     const answer = await db.call<EchoResult>('Slow', { text: 's' }, { timeoutMs: 2000 });
-    expect(answer.result.text).toBe('s');
+    assert.equal(answer.result.text, 's');
   });
 
-  it('[3.2.8] maps the HTTP status of an answer without a fault', async () => {
+  test('[3.2.8] maps the HTTP status of an answer without a fault', async () => {
     const cases: [number, typeof BaseError][] = [
       [404, LegacyNotFoundError],
       [429, LegacyQuotaError],
@@ -432,12 +445,12 @@ describe('[3.2] on a SOAP server in the process', () => {
         .configure({ wsdlUrl: WSDL_FILE, endpoint: `${server.url}/status/${String(status)}` })
         .attach();
       await db.connect();
-      await expect(db.call('Echo', { text: 'x' }), String(status)).rejects.toThrow(cls);
-      await expect(db.ping(), String(status)).rejects.toThrow(cls);
+      await assert.rejects(db.call('Echo', { text: 'x' }), cls, String(status));
+      await assert.rejects(db.ping(), cls, String(status));
     }
   });
 
-  it('[3.2.9] sends the HTTP and SOAP headers of the options and of the call', async () => {
+  test('[3.2.9] sends the HTTP and SOAP headers of the options and of the call', async () => {
     const db = LegacySoap.create()
       .configure({
         wsdlUrl: WSDL_FILE,
@@ -455,21 +468,21 @@ describe('[3.2] on a SOAP server in the process', () => {
         soapHeaders: [{ Trace: 'abc' }],
       },
     );
-    expect(server.httpHeaders).toMatchObject({ 'api-key': 'k1', 'channel-id': 'mobile' });
-    expect(server.soapHeaders).toMatchObject({ Tenant: 'acme', Trace: 'abc' });
+    testMatch.like(server.httpHeaders, { 'api-key': 'k1', 'channel-id': 'mobile' });
+    testMatch.like(server.soapHeaders, { Tenant: 'acme', Trace: 'abc' });
     await db.call('Echo', { text: 'h' });
-    expect(server.httpHeaders).toMatchObject({ 'channel-id': 'web' });
-    expect(server.soapHeaders).toEqual({ Tenant: 'acme' });
+    testMatch.like(server.httpHeaders, { 'channel-id': 'web' });
+    testMatch.same(server.soapHeaders, { Tenant: 'acme' });
   });
 
-  it('[3.2.10] an operation the WSDL does not have is a developer error', async () => {
+  test('[3.2.10] an operation the WSDL does not have is a developer error', async () => {
     const db = LegacySoap.create()
       .configure({ wsdlUrl: WSDL_FILE, endpoint: `${server.url}/echo` })
       .attach();
     await db.connect();
     for (const operation of ['Missing', 'describe']) {
       const error = await testTool.rejectionOf(db.call(operation, {}));
-      expect((error as DeveloperError).code).toBe('leyyo.legacy.soap.unknown-operation');
+      assert.equal((error as DeveloperError).code, 'leyyo.legacy.soap.unknown-operation');
     }
   });
 });
@@ -480,7 +493,7 @@ describe('[3.3] config', () => {
     vi.unstubAllEnvs();
   });
 
-  it('[3.3.1] the main connection reads LEGACY_SOAP_*, another name its own keys', () => {
+  test('[3.3.1] the main connection reads LEGACY_SOAP_*, another name its own keys', () => {
     vi.stubEnv('LEGACY_SOAP_WSDL_URL', 'https://efatura.example/service?wsdl');
     vi.stubEnv('LEGACY_SOAP_ENDPOINT', 'https://test.efatura.example/service');
     vi.stubEnv('LEGACY_SOAP_TIMEOUT_MS', '20000');
@@ -493,14 +506,14 @@ describe('[3.3] config', () => {
     const main = LegacySoap.create().configure(LEGACY_SOAP_CONFIG).attach();
     const kps = LegacySoap.create('kps').configure(LEGACY_SOAP_CONFIG).attach();
     config.load({ sources: [envSource()] });
-    expect(main.$leyyo.options()).toMatchObject({
+    testMatch.like(main.$leyyo.options(), {
       wsdlUrl: 'https://efatura.example/service?wsdl',
       endpoint: 'https://test.efatura.example/service',
       security: 'none',
       passwordType: 'text',
       timeoutMs: 20000,
     });
-    expect(kps.$leyyo.options()).toMatchObject({
+    testMatch.like(kps.$leyyo.options(), {
       wsdlUrl: '/etc/kps/kps.wsdl',
       security: 'ws-security',
       user: USER,
@@ -510,15 +523,15 @@ describe('[3.3] config', () => {
     });
   });
 
-  it('[3.3.2] the security mode of the config is checked against its literal', async () => {
+  test('[3.3.2] the security mode of the config is checked against its literal', async () => {
     vi.stubEnv('LEGACY_SOAP_WSDL_URL', WSDL_FILE);
     vi.stubEnv('LEGACY_SOAP_SECURITY', 'kerberos');
     const db = LegacySoap.create().configure(LEGACY_SOAP_CONFIG).attach();
     config.load({ sources: [envSource()] });
-    await expect(db.connect()).rejects.toBeInstanceOf(ConfigLoadError);
+    await assert.rejects(db.connect(), ConfigLoadError);
   });
 
-  it('[3.3.3] a connection of the config opens and calls', async () => {
+  test('[3.3.3] a connection of the config opens and calls', async () => {
     const server = await EchoServer.start();
     try {
       vi.stubEnv('LEGACY_SOAP_WSDL_URL', WSDL_FILE);
@@ -529,7 +542,7 @@ describe('[3.3] config', () => {
       const db = LegacySoap.create().configure(LEGACY_SOAP_CONFIG).attach();
       config.load({ sources: [envSource()] });
       await db.connect();
-      expect((await db.call<EchoResult>('Echo', { text: 'c' })).result.text).toBe('c');
+      assert.equal((await db.call<EchoResult>('Echo', { text: 'c' })).result.text, 'c');
     } finally {
       await server.stop();
     }
