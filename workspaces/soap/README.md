@@ -161,6 +161,26 @@ The package defines no error classes; it uses those of `@leyyo/legacy`.
 
 <!-- lists:end -->
 
+## Testing without a server
+
+`@leyyo/legacy-soap/testing` has `LegacySoapMemory`, a service in memory: a `LegacySoap`, so
+`legacies.get(LegacySoap)` and `@InjectLegacy(LegacySoap)` give it. No WSDL is read and no request
+is sent; the test answers each operation and reads the calls it took.
+
+```ts
+import { LegacySoapMemory } from '@leyyo/legacy-soap/testing';
+
+const kps = LegacySoapMemory.create().configure({ wsdlUrl: 'memory' }).attach();
+kps.answer('TCKimlikNoDogrula', () => ({ TCKimlikNoDogrulaResult: true }));
+kps.fault('Sorgula', { code: 'soap:Client', text: 'Invalid TCKN' }); // LegacyRequestError
+await kps.connect();
+await kps.call('TCKimlikNoDogrula', { TCKimlikNo: '10000000146' });
+kps.calls; // [{ operation, args, options }]
+```
+
+An operation without an answer is `leyyo.legacy.soap.unknown-operation`; a Fault is mapped as the
+driver maps one. Headers, security and timeouts are not used.
+
 ## Tests
 
 The tests run a SOAP server of a small WSDL (`test/fixtures/echo.wsdl`) in the process with

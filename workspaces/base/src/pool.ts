@@ -70,13 +70,21 @@ export class LegacyPoolImpl implements LegacyPool {
     if (found === undefined) {
       throw new DeveloperError('leyyo.legacy.not-found', 'No legacy connection of this name', {
         name: given,
+        hint: 'Only the connections the application attached (or set up and built at start) are in the pool.',
+        fix: `Attach it in the setup of the application: LegacyFtp.named('${given}').configure({ ... }).attach(), or ask for a name it has.`,
       });
     }
     if (cls !== undefined && !Object.prototype.isPrototypeOf.call(cls.prototype, found)) {
       throw new DeveloperError(
         'leyyo.legacy.wrong-class',
         'The legacy connection of this name is of another class',
-        { name: given, expected: cls.name, actual: found.constructor.name },
+        {
+          name: given,
+          expected: cls.name,
+          actual: found.constructor.name,
+          hint: 'The pool holds one connection per name; the class asked for must be its driver class or a parent of it.',
+          fix: `Ask for legacies.get(${found.constructor.name}, '${given}'), or attach a ${cls.name} under another name.`,
+        },
       );
     }
     return found;
@@ -121,7 +129,11 @@ export class LegacyPoolImpl implements LegacyPool {
       throw new DeveloperError(
         'leyyo.legacy.duplicate-name',
         'A legacy connection of this name is already attached',
-        { name: connection.name },
+        {
+          name: connection.name,
+          hint: 'Names are unique in the pool; a second connection of one name would hide the first.',
+          fix: "Give each connection its own name: LegacyFtp.named('reports').configure({ ... }), or attach the setup once.",
+        },
       );
     }
     this._connections.set(connection.name, connection);

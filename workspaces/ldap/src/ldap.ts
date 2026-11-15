@@ -323,14 +323,22 @@ export class LegacyLdap extends LegacyBase<Client, LegacyLdapOptions> {
       throw new DeveloperError(
         'leyyo.legacy.ldap.invalid-url',
         'An LDAP URL is ldap://host:port or ldaps://host:port',
-        { connection: this.name },
+        {
+          connection: this.name,
+          hint: 'The driver connects to one server, by an ldap:// or ldaps:// URL with a host and an optional port.',
+          fix: 'Set url (LEGACY_LDAP_URL) to ldap://host:389 or ldaps://host:636.',
+        },
       );
     }
     if (startTls === true && url.toLowerCase().startsWith('ldaps:')) {
       throw new DeveloperError(
         'leyyo.legacy.ldap.start-tls-on-ldaps',
         'StartTLS upgrades an ldap:// connection; an ldaps:// one is encrypted already',
-        { connection: this.name },
+        {
+          connection: this.name,
+          hint: 'StartTLS on a connection that is already TLS fails on the server.',
+          fix: 'Use ldap://host:389 with startTls: true, or ldaps://host:636 without startTls.',
+        },
       );
     }
     const library = (this.library ?? {}) as Partial<ClientOptions>;
@@ -434,7 +442,11 @@ export class LegacyLdap extends LegacyBase<Client, LegacyLdapOptions> {
       throw new DeveloperError(
         'leyyo.legacy.ldap.missing-base',
         'An LDAP search needs a base: the base option or the baseDn of the connection',
-        { connection: this.name },
+        {
+          connection: this.name,
+          hint: 'A search starts at a node of the directory; without one the driver would not know where.',
+          fix: "Pass { base: 'ou=people,dc=example,dc=com' } to the search, or set baseDn (LEGACY_LDAP_BASE_DN) of the connection.",
+        },
       );
     }
     return base;

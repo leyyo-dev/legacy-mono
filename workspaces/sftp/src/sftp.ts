@@ -389,7 +389,12 @@ export class LegacySftp extends LegacySsh<LegacySftpOptions> implements LegacyFi
           throw new DeveloperError(
             'leyyo.legacy.sftp.invalid-root',
             'The root of an SFTP connection is an existing folder on the server',
-            { connection: this.name, root },
+            {
+              connection: this.name,
+              root,
+              hint: 'Every path of the connection is relative to its root; the driver never creates the root itself.',
+              fix: 'Create the folder on the server, or set root (LEGACY_SFTP_ROOT) to an existing folder.',
+            },
           );
         }
       }
@@ -547,10 +552,9 @@ export class LegacySftp extends LegacySsh<LegacySftpOptions> implements LegacyFi
       await this._missing(this.limit('write', this._unlink(sftp, temp)));
     } catch (e) {
       if (this._isAnswer(e)) {
-        log.warn('The temporary file of a failed write could not be removed', {
+        log.warn('The temporary file of a failed write could not be removed', e, {
           connection: this.name,
           path: temp,
-          error: e,
         });
       } else {
         this._leave(temp);
@@ -588,10 +592,9 @@ export class LegacySftp extends LegacySsh<LegacySftpOptions> implements LegacyFi
       } catch (e) {
         if (this._isAnswer(e)) {
           this._leftovers.delete(temp);
-          log.warn('The temporary file of a failed write could not be removed', {
+          log.warn('The temporary file of a failed write could not be removed', e, {
             connection: this.name,
             path: temp,
-            error: e,
           });
         }
       }

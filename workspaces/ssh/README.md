@@ -153,6 +153,25 @@ The package defines no error classes; it uses those of `@leyyo/legacy`.
 
 - `leyyo.legacy.ssh.missing-host-fingerprint`: a connection without `hostFingerprint` (and without `isHostKeyUnchecked`).
 - `leyyo.legacy.ssh.host-key-unchecked`: `isHostKeyUnchecked` outside a developer machine and the development environment.
+- `leyyo.legacy.ssh.memory-unknown-command`: `LegacySshMemory` was asked a command it has no answer for.
+
+## Testing without a server
+
+`@leyyo/legacy-ssh/testing` has `LegacySshMemory`, an SSH server in memory: a `LegacySsh`, so the
+pool and `@InjectLegacy(LegacySsh, ...)` give it, and it opens no socket. The test says what each
+command answers; every command asked is kept in `commands`.
+
+```ts
+import { LegacySshMemory } from '@leyyo/legacy-ssh/testing';
+
+const ssh = LegacySshMemory.create('build').configure({ host: 'memory', user: 'test' }).attach();
+ssh.answer('ls -1', { stdout: 'a\nb\n' }).answer(/^grep /, (c) => ({ stdout: c.stdin ?? '' }));
+```
+
+No shell runs: a command matches an answer by its exact text or a regular expression (the newest
+answer first), and one without an answer fails with `leyyo.legacy.ssh.memory-unknown-command`. A
+non-zero exit code is a result, an `env` name that is no variable name a `LegacyRequestError` and
+output past `maxOutputBytes` a `LegacyQuotaError`, as with the driver; `timeoutMs` is not applied.
 
 ## Literals
 

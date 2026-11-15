@@ -124,6 +124,24 @@ named other than `main` reads the same keys with its name after the prefix
 
 `LegacyFtpSecurity` (`leyyo.legacy.ftp.LegacyFtpSecurity`): `none`, `explicit`, `implicit`.
 
+## Testing without a server
+
+`@leyyo/legacy-ftp/testing` has `LegacyFtpMemory`, an FTP server in memory: a `LegacyFtp`, so the
+pool and `@InjectLegacy(LegacyFtp, ...)` give it, and it opens no socket. Its files are `files`
+(`LegacyFilesMemory` of `@leyyo/legacy/testing`), where a test prepares or reads them; they stay
+while the object lives, closing included.
+
+```ts
+import { LegacyFtpMemory } from '@leyyo/legacy-ftp/testing';
+
+const ftp = LegacyFtpMemory.create('bank').configure({ host: 'memory' }).attach();
+await ftp.files.write('inbox/a.csv', 'id;name');
+```
+
+It covers the calls of `LegacyFiles` with files and folders (no links, no permissions; `root`
+and the credentials are not used), with the error classes of the driver. A path error rejects the
+call instead of throwing at once. Its `native` is a basic-ftp client that never connects.
+
 ## Tests
 
 The server suite runs when `LEGACY_FTP_HOST` is set (the local container `my-ftp`:

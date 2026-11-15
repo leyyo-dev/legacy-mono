@@ -96,6 +96,33 @@ request codes to `LegacyRequestError`; a lost or refused connection and 52 (unav
 server is shutting down or a subsystem it needs is offline) are `LegacyUnavailableError`, which
 marks the connection down. Any other answer to one operation never takes the connection down.
 
+## Testing without a server
+
+`@leyyo/legacy-ldap/testing` has `LegacyLdapMemory`, a directory in memory: a `LegacyLdap`, so
+`legacies.get(LegacyLdap)` and `@InjectLegacy(LegacyLdap)` give it, and code under test runs as it
+does on a server. It opens no socket and keeps its entries while the object lives.
+
+```ts
+import { LegacyLdapMemory } from '@leyyo/legacy-ldap/testing';
+
+const ldap = LegacyLdapMemory.create()
+  .configure({ url: 'ldap://memory', baseDn: 'dc=example,dc=com' })
+  .attach();
+await ldap.connect();
+await ldap.add('uid=ada,dc=example,dc=com', {
+  objectClass: 'inetOrgPerson',
+  uid: 'ada',
+  userPassword: 'secret',
+});
+await ldap.authenticate('uid=ada,dc=example,dc=com', 'secret'); // true
+```
+
+The subset: DNs and attribute names compared without case, values as text; equality, presence,
+substring, `>=`, `<=`, `&`, `|` and `!` filters (approximate and extensible ones are
+`leyyo.legacy.ldap.memory-unsupported`); no paging; the parent of a new entry need not exist.
+`authenticate` compares with the entry's `userPassword` as it is, which a search returns only when
+`attributes` names it; `entryOf(dn)` shows an entry whole. The errors are the driver's.
+
 <!-- lists:start -->
 
 ## Environment variables
@@ -119,11 +146,12 @@ The package defines no error classes; it throws those of `@leyyo/legacy`.
 
 ## Developer error codes
 
-| Code                                   | When                                         |
-| -------------------------------------- | -------------------------------------------- |
-| `leyyo.legacy.ldap.invalid-url`        | the URL is not `ldap://` or `ldaps://`       |
-| `leyyo.legacy.ldap.start-tls-on-ldaps` | `startTls` with an `ldaps://` URL            |
-| `leyyo.legacy.ldap.missing-base`       | a search without `base` and without `baseDn` |
+| Code                                   | When                                          |
+| -------------------------------------- | --------------------------------------------- |
+| `leyyo.legacy.ldap.invalid-url`        | the URL is not `ldap://` or `ldaps://`        |
+| `leyyo.legacy.ldap.start-tls-on-ldaps` | `startTls` with an `ldaps://` URL             |
+| `leyyo.legacy.ldap.missing-base`       | a search without `base` and without `baseDn`  |
+| `leyyo.legacy.ldap.memory-unsupported` | a filter `LegacyLdapMemory` does not evaluate |
 
 ## Literals
 

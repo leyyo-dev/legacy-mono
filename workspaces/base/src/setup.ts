@@ -177,7 +177,12 @@ export class LegacySetup<D extends LegacyBase, O extends object, C extends objec
       throw new DeveloperError(
         'leyyo.legacy.missing-options',
         'A legacy setup needs .configure(...) before .attach()',
-        { name: this._name, method: 'configure' },
+        {
+          name: this._name,
+          method: 'configure',
+          hint: 'A connection is built from its options or from its config section; the setup has neither.',
+          fix: 'Call .configure({ ... }) (options) or .configure(LegacyFtpConfig) (a config section) before .attach().',
+        },
       );
     }
     this._isUsed = true;
@@ -195,7 +200,11 @@ export class LegacySetup<D extends LegacyBase, O extends object, C extends objec
       throw new DeveloperError(
         'leyyo.legacy.repeated-option',
         `.${method}() can be called once on a legacy setup`,
-        { method },
+        {
+          method,
+          hint: 'A second call would silently replace what the first one gave.',
+          fix: `Call .${method}(...) once, with everything it takes.`,
+        },
       );
     }
   }
@@ -205,6 +214,10 @@ export class LegacySetup<D extends LegacyBase, O extends object, C extends objec
       throw new DeveloperError(
         'leyyo.legacy.attached',
         'This legacy setup is already attached; create a new one',
+        {
+          hint: 'A setup builds one connection; changing it after the build would not reach the connection.',
+          fix: "Create a new setup for another connection: LegacyFtp.named('other').configure({ ... }).attach().",
+        },
       );
     }
   }

@@ -370,7 +370,11 @@ export class LegacyImap extends LegacyBase<ImapFlow, LegacyImapOptions> {
       throw new DeveloperError(
         'leyyo.legacy.imap.missing-credentials',
         'An IMAP connection needs a password or an access token',
-        { connection: this.name },
+        {
+          connection: this.name,
+          hint: 'The server signs in the user with a password (LOGIN) or an OAuth 2.0 access token (XOAUTH2).',
+          fix: 'Set password (LEGACY_IMAP_PASSWORD) or accessToken (LEGACY_IMAP_ACCESS_TOKEN) in the options or the config.',
+        },
       );
     }
     const library = (this.library ?? {}) as Partial<ImapFlowOptions>;
@@ -633,7 +637,7 @@ export class LegacyImap extends LegacyBase<ImapFlow, LegacyImapOptions> {
     });
     // An error of the socket comes with a close; without a listener it would end the process.
     flow.on('error', (e: unknown) => {
-      log.warn('The IMAP connection failed', { connection: this.name, error: e });
+      log.warn('The IMAP connection failed', e, { connection: this.name });
     });
     flow.on('close', () => {
       if (this._flow === flow) {

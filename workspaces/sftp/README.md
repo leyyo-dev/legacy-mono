@@ -143,6 +143,25 @@ The package defines no error classes; it uses those of `@leyyo/legacy`.
 ## Developer error codes
 
 - `leyyo.legacy.sftp.invalid-root`: a root that does not exist on the server or is no folder (at connect).
+- `leyyo.legacy.sftp.memory-unsupported`: `exec` or the SFTP channel of `LegacySftpMemory`.
+
+## Testing without a server
+
+`@leyyo/legacy-sftp/testing` has `LegacySftpMemory`, an SFTP server in memory: a `LegacySftp`, so
+the pool and `@InjectLegacy(LegacySftp, ...)` give it, and it opens no socket. Its files are
+`files` (`LegacyFilesMemory` of `@leyyo/legacy/testing`), where a test prepares or reads them; they
+stay while the object lives.
+
+```ts
+import { LegacySftpMemory } from '@leyyo/legacy-sftp/testing';
+
+const sftp = LegacySftpMemory.create('files').configure({ host: 'memory', user: 'test' }).attach();
+await sftp.files.write('inbox/a.csv', 'id;name');
+```
+
+It covers the calls of `LegacyFiles` with files and folders (no links, no permissions; `root`
+and the credentials are not used) and the path rules and error classes of the driver. `exec` and
+the SFTP channel fail with `leyyo.legacy.sftp.memory-unsupported`.
 
 ## Literals
 

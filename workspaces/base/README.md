@@ -126,3 +126,21 @@ operation: `legacy_operations_total{connection, op, result}` and
 `legacy_operation_duration_seconds{connection, op}`. `op` is a fixed word of the driver (`exec`,
 `list`, `search`, `call`, ...), never a path, a command or a filter; `result` is `ok`,
 `not-found`, `conflict` or `error`.
+
+## Testing without a server
+
+`@leyyo/legacy/testing` has `LegacyFilesMemory`, the files of a file transfer server in memory
+with the calls of `LegacyFiles` and the path rules of the drivers: a test of code that takes
+`LegacyFiles` uses it as it is, and the memory doubles of the drivers keep their files in it.
+Every driver package ships its own double under its `/testing` export (`LegacyFtpMemory`,
+`LegacySftpMemory`, `LegacySshMemory`, `LegacyImapMemory`, `LegacyLdapMemory`,
+`LegacySoapMemory`): a subclass of the driver that opens no socket and covers a documented subset,
+refusing the rest with a clear error.
+
+```ts
+import { LegacyFilesMemory } from '@leyyo/legacy/testing';
+
+const files = new LegacyFilesMemory();
+await files.mkdir('inbox');
+await files.write('inbox/a.csv', 'id;name');
+```

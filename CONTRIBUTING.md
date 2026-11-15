@@ -62,6 +62,13 @@ package's `src/fqn.ts` (`FQN.of('X')`, prefix `leyyo.legacy`), made with `leyyo 
   contract of the area in `workspaces/base/test/contract.test.ts`, `testKit.tempFolder` for the
   folder of the fake SSH server); they are dev dependencies of the root. The contract runs through
   the fake driver of the base (`test/fake.ts`); the pool's `$testReset` also forgets the health checks the host registered.
+- Every driver package ships a memory double under its `/testing` export (`prv.6.8`, `prv.6.10`):
+  `Legacy{Driver}Memory extends Legacy{Driver}`, with its own setup class, opens no socket
+  (`open`, `shut` and `check` overridden), runs every public operation through `run(op, ...)`
+  with the driver's op names and covers a documented subset, refusing the rest with a
+  `DeveloperError` (`leyyo.legacy.{driver}.memory-unsupported`). The file transfer doubles keep
+  their files in `LegacyFilesMemory` of `@leyyo/legacy/testing`. A new public operation of a
+  driver gets its memory form in the same change.
 - Each driver has tests without a server (setup, config, error mapping) and an in-process server
   where its library has one (ssh2's `Server` for SSH and SFTP, `soap.listen` for SOAP). The suites
   against a real server run when the driver's own keys are set (`dsr.7.1`) and are skipped

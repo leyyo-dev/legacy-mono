@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/legacy-ftp",
-  "version": "2.0.0",
+  "version": "2.0.1",
   "description": "The FTP driver of the Leyyo legacy base, on basic-ftp: the files of a remote folder over FTP and FTPS, with writes renamed into place",
   "keywords": [
     "leyyo",
@@ -31,6 +31,11 @@
       "@leyyo/legacy-mono": "./src/index.ts",
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
+    },
+    "./testing": {
+      "@leyyo/legacy-mono": "./src/testing/index.ts",
+      "types": "./dist/testing/index.d.ts",
+      "default": "./dist/testing/index.js"
     }
   },
   "files": [

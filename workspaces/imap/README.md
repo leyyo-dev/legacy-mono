@@ -96,6 +96,30 @@ each of `markSeen`, `markUnseen`, `move` and `delete` takes the error logged for
 (or the connection's), never one of an operation running next to it (`append`, `mailboxes`), and
 fails with `LegacySystemError` when none was logged.
 
+## Testing without a server
+
+`@leyyo/legacy-imap/testing` has `LegacyImapMemory`, a mailbox server in memory. It is a
+`LegacyImap`, so code that takes the connection from `legacies` or `@InjectLegacy` gets it in a
+test; no socket is opened.
+
+```ts
+import { LegacyImapMemory } from '@leyyo/legacy-imap/testing';
+
+const memory = LegacyImapMemory.create('billing')
+  .configure({ host: 'memory', user: 'test' })
+  .attach();
+memory.deliver('INBOX', rawMessage, ['\\Seen']); // as a mail server would; gives the UID
+// ... run the code under test ...
+memory.messages('Archive'); // what a mailbox holds now
+```
+
+It starts with `INBOX`; `deliver` makes a missing mailbox. `search` understands `all`, `seen`,
+`flagged`, `answered`, `deleted`, `draft`, `uid`, `from`, `to`, `cc`, `subject`, `body`, `text`,
+`larger` and `smaller`; `fetch` fills `source`, `envelope` (from the headers), `flags`, `size`,
+`internalDate` and `headers`; `download` gives the raw message only. Anything else is a
+`DeveloperError` (`leyyo.legacy.imap.memory-unsupported`); a missing mailbox or message is
+`LegacyNotFoundError`, as with a server.
+
 <!-- lists:start -->
 
 ## Environment variables

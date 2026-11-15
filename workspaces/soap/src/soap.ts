@@ -262,7 +262,12 @@ export class LegacySoap extends LegacyBase<Client, LegacySoapOptions, LegacySoap
       throw new DeveloperError(
         'leyyo.legacy.soap.missing-user',
         'SOAP security basic and ws-security need a user',
-        { connection: this.name, security },
+        {
+          connection: this.name,
+          security,
+          hint: 'Basic authentication and the WS-Security UsernameToken both send a user and a password.',
+          fix: "Set user and password (LEGACY_SOAP_USER, LEGACY_SOAP_PASSWORD), or security: 'none'.",
+        },
       );
     }
     this.warnOwned(this._library, OWN_KEYS);
@@ -401,7 +406,12 @@ export class LegacySoap extends LegacyBase<Client, LegacySoapOptions, LegacySoap
       throw new DeveloperError(
         'leyyo.legacy.soap.unknown-operation',
         'The WSDL has no such operation',
-        { connection: this.name, operation },
+        {
+          connection: this.name,
+          operation,
+          hint: 'An operation is called by its name in the WSDL of the connection.',
+          fix: 'Call one of connection.operations() by its operation name, or check the WSDL the connection reads.',
+        },
       );
     }
     return method as (args: unknown, options: object) => Promise<unknown>;

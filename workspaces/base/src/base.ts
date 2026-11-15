@@ -157,7 +157,11 @@ export abstract class LegacyBase<
       throw new DeveloperError(
         'leyyo.legacy.invalid-name',
         'A legacy connection name is kebab-case',
-        { name: given },
+        {
+          name: given,
+          hint: 'The name keys the connection in the pool, its config prefix and its metrics; it is lowercase kebab-case.',
+          fix: "Give a kebab-case name: LegacyFtp.named('reports').configure({ ... }), or leave it out for 'main'.",
+        },
       );
     }
     this.tech = tech;
@@ -185,7 +189,11 @@ export abstract class LegacyBase<
       throw new DeveloperError(
         'leyyo.legacy.not-open',
         'The native client exists once the connection is open',
-        { connection: this.name },
+        {
+          connection: this.name,
+          hint: 'The client of the library is made when the connection opens: at bootstrap, or by connect().',
+          fix: 'Read native after the application started (in a handler or an @OnReady hook), or await connection.connect() first.',
+        },
       );
     }
     return this._native;

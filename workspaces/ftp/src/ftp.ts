@@ -540,10 +540,9 @@ export class LegacyFtp extends LegacyBase<Client, LegacyFtpOptions> implements L
         if (e instanceof FTPError) {
           this._leftovers.delete(absolute);
           if (e.code !== 550) {
-            log.warn('The temporary file of a failed upload could not be removed', {
+            log.warn('The temporary file of a failed upload could not be removed', e, {
               connection: this.name,
               path: absolute,
-              error: e,
             });
           }
         }

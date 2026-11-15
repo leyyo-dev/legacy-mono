@@ -1,0 +1,91 @@
+import { describe, test } from 'vitest';
+import { strict as assert } from 'node:assert';
+import { text } from 'node:stream/consumers';
+import { Readable } from 'node:stream';
+import { testMatch, testTool } from '@leyyo/core/testing';
+import { LegacyConflictError, LegacyNotFoundError, LegacyRequestError } from '@leyyo/legacy';
+import { LegacyFilesMemory } from '@leyyo/legacy/testing';
+
+describe('[10.1] memory files', () => {
+  test('[10.1.1] writes, reads, lists in name order and stats files and folders', async () => {
+    const files = new LegacyFilesMemory();
+    await files.mkdir('reports/2026');
+    await files.write('reports/2026/b.csv', 'b');
+    await files.write('reports/2026/a.csv', new Uint8Array([97, 98]));
+    await files.write('reports/c.txt', Readable.from(['c', 'd']));
+    testMatch.same(
+      (await files.list('reports/2026')).map((e) => [e.name, e.path, e.type, e.size]),
+      [
+        ['a.csv', 'reports/2026/a.csv', 'file', 2],
+        ['b.csv', 'reports/2026/b.csv', 'file', 1],
+      ],
+    );
+    testMatch.same(
+      (await files.list()).map((e) => e.name),
+      ['reports'],
+    );
+    assert.equal(new TextDecoder().decode(await files.read('reports/c.txt')), 'cd');
+    assert.equal(await text(await files.readStream('./reports/2026/b.csv')), 'b');
+    testMatch.like(await files.stat('reports'), { type: 'directory', size: 0 });
+    assert.equal(await files.stat('reports/none'), undefined);
+    assert.equal(await files.exists('reports/2026/a.csv'), true);
+    assert.equal(await files.exists('nothing'), false);
+  });
+
+  test('[10.1.2] the errors of the drivers: request, not found, conflict', async () => {
+    const files = new LegacyFilesMemory('files');
+    await files.write('a.txt', 'a');
+    await files.mkdir('dir');
+    await assert.rejects(files.read('/etc/passwd'), LegacyRequestError);
+    await assert.rejects(files.list('a/../..'), LegacyRequestError);
+    await assert.rejects(files.write('', 'x'), LegacyRequestError);
+    await assert.rejects(files.read('missing.txt'), LegacyNotFoundError);
+    await assert.rejects(files.list('missing'), LegacyNotFoundError);
+    await assert.rejects(files.write('missing/a.txt', 'x'), LegacyNotFoundError);
+    await assert.rejects(files.write('a.txt', 'x', { canOverwrite: false }), LegacyConflictError);
+    await assert.rejects(files.write('dir', 'x'), LegacyConflictError);
+    await assert.rejects(files.remove('dir'), LegacyConflictError);
+    await assert.rejects(files.mkdir('a.txt/sub'), LegacyConflictError);
+    testMatch.like(await testTool.rejectionOf(files.read('missing.txt')), {
+      params: { connection: 'files', op: 'read' },
+    });
+    // Missing entries are nothing to remove.
+    await files.remove('missing.txt');
+    await files.rmdir('missing');
+    assert.equal(new TextDecoder().decode(await files.read('a.txt')), 'a');
+  });
+
+  test('[10.1.3] rename moves a folder with its content and replaces a file; rmdir only an empty folder', async () => {
+    const files = new LegacyFilesMemory();
+    await files.mkdir('in/deep');
+    await files.write('in/deep/x.txt', 'x');
+    await files.write('y.txt', 'old');
+    await files.write('z.txt', 'new');
+    await files.rename('in', 'out');
+    assert.equal(await files.exists('in/deep/x.txt'), false);
+    assert.equal(new TextDecoder().decode(await files.read('out/deep/x.txt')), 'x');
+    await files.rename('z.txt', 'y.txt');
+    assert.equal(new TextDecoder().decode(await files.read('y.txt')), 'new');
+    await assert.rejects(files.rename('missing', 'b'), LegacyNotFoundError);
+    await assert.rejects(files.rename('y.txt', 'out'), LegacyConflictError);
+    await assert.rejects(files.rename('out', 'out/deep/in'), LegacyConflictError);
+    await assert.rejects(files.rmdir('out'), LegacyConflictError);
+    await files.remove('out/deep/x.txt');
+    await files.rmdir('out/deep');
+    await files.rmdir('out');
+    testMatch.same(
+      (await files.list()).map((e) => e.name),
+      ['y.txt'],
+    );
+  });
+
+  test('[10.1.4] what is read is a copy: changing it never changes the file', async () => {
+    const files = new LegacyFilesMemory();
+    const body = new Uint8Array([1, 2, 3]);
+    await files.write('a.bin', body);
+    body[0] = 9;
+    const read = await files.read('a.bin');
+    read[1] = 9;
+    testMatch.same([...(await files.read('a.bin'))], [1, 2, 3]);
+  });
+});
