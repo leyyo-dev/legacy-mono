@@ -4,7 +4,7 @@
 import { spawn } from 'node:child_process';
 import { createHash, timingSafeEqual } from 'node:crypto';
 import * as fs from 'node:fs';
-import type { AddressInfo } from 'node:net';
+import type { AddressInfo, Socket } from 'node:net';
 import * as path from 'node:path';
 import { testKit } from '@leyyo/test';
 import {
@@ -38,6 +38,11 @@ export interface FakeSshServer {
   readonly connections: number;
   /** Closes every connection of its clients, as a dropped network would. */
   drop(): void;
+  /**
+   * Stops reading from the connections open now, as a peer that died without closing them would:
+   * the sockets stay open and nothing is answered. `stop` destroys them.
+   */
+  freeze(): void;
   /** Stops the server and removes its folder. */
   stop(): Promise<void>;
 }
@@ -52,6 +57,7 @@ export async function startFakeSshServer(): Promise<FakeSshServer> {
   const hostPublic = parse(hostKey.public).getPublicSSH();
   const fingerprint = `SHA256:${createHash('sha256').update(hostPublic).digest('base64').replace(/=+$/, '')}`;
   const clients = new Set<Connection>();
+  const frozen = new Set<Socket>();
   let logins = 0;
   const server = new Server({ hostKeys: [hostKey.private] }, (client) => {
     clients.add(client);
@@ -109,7 +115,18 @@ export async function startFakeSshServer(): Promise<FakeSshServer> {
         client.end();
       }
     },
+    freeze() {
+      for (const client of clients) {
+        // ssh2 keeps the socket of a connection in `_sock`; a test reaches it to stop reading.
+        const socket = (client as unknown as { _sock: Socket })._sock;
+        socket.pause();
+        frozen.add(socket);
+      }
+    },
     async stop() {
+      for (const socket of frozen) {
+        socket.destroy();
+      }
       for (const client of clients) {
         client.end();
       }

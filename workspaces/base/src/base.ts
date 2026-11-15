@@ -8,19 +8,27 @@ import {
   type HookSet,
   type SourceSettings,
 } from '@leyyo/core';
-import {
-  LegacyAuthenticationError,
-  LegacyConflictError,
-  LegacyNotFoundError,
-  LegacyQuotaError,
-  LegacyRequestError,
-  LegacySystemError,
-  LegacyTimeoutError,
-  LegacyUnavailableError,
-  type LegacyErrorClass,
-} from './errors.ts';
+import { LegacyAuthenticationError } from './legacy-authentication.error.ts';
+import { LegacyConflictError } from './legacy-conflict.error.ts';
+import { LegacyNotFoundError } from './legacy-not-found.error.ts';
+import { LegacyQuotaError } from './legacy-quota.error.ts';
+import { LegacyRequestError } from './legacy-request.error.ts';
+import { LegacySystemError } from './legacy-system.error.ts';
+import { LegacyTimeoutError } from './legacy-timeout.error.ts';
+import { LegacyUnavailableError } from './legacy-unavailable.error.ts';
 import { legacyHooks, type LegacyHook } from './hooks.ts';
 import { legacyMetrics, type LegacyOperation, type OperationResult } from './metrics.ts';
+
+/** One of the error classes of the package. */
+export type LegacyErrorClass =
+  | typeof LegacyUnavailableError
+  | typeof LegacyAuthenticationError
+  | typeof LegacyTimeoutError
+  | typeof LegacyNotFoundError
+  | typeof LegacyConflictError
+  | typeof LegacyQuotaError
+  | typeof LegacyRequestError
+  | typeof LegacySystemError;
 
 /** Codes of Node's sockets for a server that cannot be reached. */
 const NET_CODES: ReadonlySet<string> = new Set([
@@ -54,11 +62,15 @@ const OWN_CLASSES: readonly LegacyErrorClass[] = [
 /** The name of a legacy connection created without one. */
 export const LEGACY_DEFAULT_NAME = 'main';
 
-/** The options every driver shares; a driver's options extend them. */
+/**
+ * The options every driver shares; a driver's options extend them. Every timeout has a default of
+ * the driver (its README lists them): a generous ceiling that only stops waiting forever on a
+ * system that went silent, never one that cuts normal work short. `0` turns a limit off.
+ */
 export interface LegacyOptions {
-  /** How long connecting may take; the library's default when missing. */
+  /** How long connecting may take; the driver's default when missing, `0` for no limit. */
   readonly connectTimeoutMs?: number | undefined;
-  /** How long one operation may take; no limit of the driver's own when missing. */
+  /** How long one operation may take; the driver's default when missing, `0` for no limit. */
   readonly timeoutMs?: number | undefined;
 }
 

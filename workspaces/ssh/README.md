@@ -49,14 +49,28 @@ import { LEGACY_SSH_CONFIG, LegacySsh } from '@leyyo/legacy-ssh';
 LegacySsh.configure(LEGACY_SSH_CONFIG); // LEGACY_SSH_*
 LegacySsh.create('batch') // LEGACY_SSH_BATCH_* with the config, or the options:
   .configure({ host: 'batch.local', user: 'deploy', privateKey, hostFingerprint: 'SHA256:...' })
-  .native({ keepaliveInterval: 30_000 })
+  .native({ algorithms: { compress: ['zlib@openssh.com', 'none'] } })
   .attach();
 ```
 
 `.configure(...)` takes `host` (required), `port` (`22`), `user` (required), `password`,
 `privateKey` (the key's text), `passphrase`, `hostFingerprint` (required), `isHostKeyUnchecked`
-and the options every legacy connection has (`connectTimeoutMs`, `timeoutMs`). With a password, keyboard-interactive logins are
-answered with it too.
+the options every legacy connection has (`connectTimeoutMs`, `timeoutMs`), `keepaliveIntervalMs`
+and `keepaliveCountMax`. With a password, keyboard-interactive logins are answered with it too.
+
+The defaults only stop waiting forever on a server that went silent; they never cut normal work
+short. `0` turns a limit off.
+
+- `connectTimeoutMs`: 20 seconds (ssh2's `readyTimeout`) for connecting, the handshake and the
+  login.
+- `timeoutMs`: 5 minutes for one operation (a command of `exec`, the health check, every file
+  operation of `@leyyo/legacy-sftp`); it fails with `LegacyTimeoutError` and the connection stays.
+- `keepaliveIntervalMs`: 15 seconds between keepalives while the connection is open;
+  `keepaliveCountMax` (3) unanswered ones in a row drop a connection to a silent server
+  (`LegacyUnavailableError`), and the next operation connects again.
+
+`close()` says goodbye and waits for the server to close the connection; a server that does not
+within 5 seconds (it went silent) gets its socket destroyed, with a warning.
 
 `hostFingerprint` is the SHA-256 fingerprint of the server's host key, as `ssh-keygen -l` prints it
 (`ssh-keyscan -p 22 host | ssh-keygen -lf -`). A server with another key is refused with
@@ -68,7 +82,9 @@ anywhere else it stops the connection too (`leyyo.legacy.ssh.host-key-unchecked`
 
 `.native(...)` takes ssh2's `ConnectConfig` without what the options set (`host`, `port`,
 `username`, `password`, `privateKey`, `passphrase`, `hostVerifier`, `hostHash`, `readyTimeout`):
-algorithms, keepalive, an agent, `debug`. The options win over it, with a warning.
+algorithms, an agent, `debug`. The options win over it, with a warning. Its `keepaliveInterval`
+and `keepaliveCountMax` are used when the options leave `keepaliveIntervalMs` and
+`keepaliveCountMax` out.
 
 ## Operations
 
@@ -91,7 +107,7 @@ const { stdout, stderr, code, signal } = await ssh.exec('ls -1', {
   digits and `_` is a `LegacyRequestError`. `stdin` is text, bytes or a stream; a command without
   it reads an empty input, and a stream that fails closes the channel and fails the call with the
   stream's error. A command longer than its timeout (`timeoutMs` of the call, else of the
-  connection) fails with `LegacyTimeoutError` and its channel is closed; the connection stays up. A command that writes
+  connection, 5 minutes by default, `0` for none) fails with `LegacyTimeoutError` and its channel is closed; the connection stays up. A command that writes
   more than `maxOutputBytes` (stdout and stderr together, 16 MiB by default) fails with
   `LegacyQuotaError` and its channel is closed.
 - `ping()` (the health check) runs `true` on the server.
@@ -122,6 +138,8 @@ soon as it is ready, so no session stays open.
 | `LEGACY_SSH_IS_HOST_KEY_UNCHECKED` | boolean \| undefined | (optional) |        |         |
 | `LEGACY_SSH_CONNECT_TIMEOUT_MS`    | integer \| undefined | (optional) |        |         |
 | `LEGACY_SSH_TIMEOUT_MS`            | integer \| undefined | (optional) |        |         |
+| `LEGACY_SSH_KEEPALIVE_INTERVAL_MS` | integer \| undefined | (optional) |        |         |
+| `LEGACY_SSH_KEEPALIVE_COUNT_MAX`   | integer \| undefined | (optional) |        |         |
 
 Read only when an instance is configured with the config of the driver (on demand); an instance
 named other than `main` reads the same keys with its name after the prefix (`LEGACY_SSH_BATCH_HOST`). ssh2 reads

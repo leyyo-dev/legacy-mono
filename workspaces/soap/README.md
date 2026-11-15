@@ -78,7 +78,9 @@ LegacySoap.create('bank')
 
 Every request of a connection goes through one HTTP client of the driver, which the soap library
 uses for the WSDL (and the schemas it imports) as well as for the calls: the agent of `tls` (or
-`httpsAgent`) and the timeout reach all of them. The `headers` and the `Authorization` of `basic`
+`httpsAgent`) and the timeout reach all of them. `timeoutMs` is 60 seconds when missing (axios
+would wait without a limit), `connectTimeoutMs` (the WSDL download and the health check) is
+`timeoutMs` when missing, and a call's own `timeoutMs` wins over both; `0` turns a limit off. The `headers` and the `Authorization` of `basic`
 go only to the origin (scheme, host and port) of `wsdlUrl` and to that of the service (`endpoint`,
 else the address in the WSDL), never to a schema imported from another host. After an `https`
 WSDL they never go over plain `http`: a plain `http` service then gets its calls without them, and
@@ -115,7 +117,8 @@ kps.native; // the Client of the soap library
 | a Fault of the server (`Server`, `Receiver`)                         | `LegacySystemError`         |
 | a WS-Security Fault (`wsse:FailedAuthentication`, ...), HTTP 401/403 | `LegacyAuthenticationError` |
 | HTTP 404 (a wrong endpoint), a missing local WSDL                    | `LegacyNotFoundError`       |
-| HTTP 408/429/504, a call over its timeout                            | `LegacyTimeoutError`        |
+| HTTP 408/504, a call over its timeout                                | `LegacyTimeoutError`        |
+| HTTP 429 (throttled)                                                 | `LegacyQuotaError`          |
 | HTTP 502/503, a refused or dropped connection                        | `LegacyUnavailableError`    |
 | a WSDL that does not parse, any other failure                        | `LegacySystemError`         |
 

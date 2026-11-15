@@ -6,7 +6,7 @@ import {
   OnShutdown,
   packageGuard,
 } from '@leyyo/core';
-import { LegacyUnavailableError } from './errors.ts';
+import { LegacyUnavailableError } from './legacy-unavailable.error.ts';
 import { legacyMetrics } from './metrics.ts';
 import { healthChecks, legacies, type LegacyPoolImpl } from './pool.ts';
 

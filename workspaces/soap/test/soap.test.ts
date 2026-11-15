@@ -7,6 +7,7 @@ import { testTool } from '@leyyo/core/testing';
 import {
   LegacyAuthenticationError,
   LegacyNotFoundError,
+  LegacyQuotaError,
   LegacyRequestError,
   LegacySystemError,
   LegacyTimeoutError,
@@ -77,7 +78,7 @@ describe('[3.1] without a server', () => {
       [faultError({ faultcode: 'soap:Server' }, 401), LegacyAuthenticationError],
       [Object.assign(new Error('x'), { response: { status: 403 } }), LegacyAuthenticationError],
       [Object.assign(new Error('x'), { response: { status: 404 } }), LegacyNotFoundError],
-      [Object.assign(new Error('x'), { response: { status: 429 } }), LegacyTimeoutError],
+      [Object.assign(new Error('x'), { response: { status: 429 } }), LegacyQuotaError],
       [Object.assign(new Error('x'), { response: { status: 502 } }), LegacyUnavailableError],
       [Object.assign(new Error('x'), { response: { status: 503 } }), LegacyUnavailableError],
       [Object.assign(new Error('x'), { response: { status: 504 } }), LegacyTimeoutError],
@@ -239,6 +240,40 @@ describe('[3.1] without a server', () => {
     expect(call).not.toHaveProperty('Api-Key');
     expect(call).not.toHaveProperty('Authorization');
   });
+
+  it('[3.1.8] a call and the WSDL download wait 60 seconds by default; 0 turns the limit off', async () => {
+    const wsdl = readFileSync(WSDL_FILE, 'utf8');
+    const sent: Record<string, unknown>[] = [];
+    const request = (options: Record<string, unknown>): Promise<unknown> => {
+      sent.push(options);
+      const data =
+        options['method'] === 'GET'
+          ? wsdl
+          : '<soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/"><soap:Body>' +
+            '<EchoResponse xmlns="http://leyyo.test/echo"><text>hi</text></EchoResponse>' +
+            '</soap:Body></soap:Envelope>';
+      return Promise.resolve({ status: 200, headers: {}, data, config: options });
+    };
+    const given = {
+      wsdlUrl: 'https://soap.example/echo?wsdl',
+      endpoint: 'https://soap.example/echo',
+    };
+    const db = LegacySoap.create('defaults')
+      .configure(given)
+      .native({ request: request as never })
+      .attach();
+    await db.connect();
+    await db.call<EchoResult>('Echo', { text: 'hi' });
+    expect(sent.map((o) => o['timeout'])).toEqual([60_000, 60_000]);
+    sent.length = 0;
+    const off = LegacySoap.create('no-limit')
+      .configure({ ...given, timeoutMs: 0 })
+      .native({ request: request as never })
+      .attach();
+    await off.connect();
+    await off.call<EchoResult>('Echo', { text: 'hi' });
+    expect(sent.map((o) => o['timeout'])).toEqual([0, 0]);
+  });
 });
 
 describe('[3.2] on a SOAP server in the process', () => {
@@ -387,7 +422,7 @@ describe('[3.2] on a SOAP server in the process', () => {
   it('[3.2.8] maps the HTTP status of an answer without a fault', async () => {
     const cases: [number, typeof BaseError][] = [
       [404, LegacyNotFoundError],
-      [429, LegacyTimeoutError],
+      [429, LegacyQuotaError],
       [502, LegacyUnavailableError],
       [503, LegacyUnavailableError],
       [504, LegacyTimeoutError],

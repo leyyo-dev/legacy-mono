@@ -5,8 +5,12 @@ import type { LegacyOptions } from '@leyyo/legacy';
 export const LEGACY_SSH_CONFIG = 'leyyo.legacy.ssh.LegacySshConfig';
 
 /**
- * The options of an SSH connection. The other options of ssh2's `ConnectConfig` (algorithms,
- * keepalive, an agent, a socket of its own) go to `.native(...)`.
+ * The options of an SSH connection. The other options of ssh2's `ConnectConfig` (algorithms, an
+ * agent, a socket of its own) go to `.native(...)`.
+ *
+ * The defaults only stop waiting forever on a server that went silent; they never cut normal work
+ * short: connecting 20 seconds (ssh2's), one operation 5 minutes, a keepalive every 15 seconds,
+ * given up after 3 unanswered ones. `0` turns a limit off.
  */
 export interface LegacySshOptions extends LegacyOptions {
   /** The server: a host name or an IP address. */
@@ -34,12 +38,35 @@ export interface LegacySshOptions extends LegacyOptions {
    * check anyone on the network path can pose as the server.
    */
   readonly isHostKeyUnchecked?: boolean | undefined;
+  /**
+   * How long connecting may take, the handshake and the login included; 20 seconds (ssh2's
+   * `readyTimeout`) when missing, `0` for no limit.
+   */
+  readonly connectTimeoutMs?: number | undefined;
+  /**
+   * How long one operation may take (a command of `exec`, a file operation or a transfer of SFTP,
+   * the health check); 5 minutes when missing, `0` for no limit. The operation fails with
+   * `LegacyTimeoutError` and the connection stays up.
+   */
+  readonly timeoutMs?: number | undefined;
+  /**
+   * How often a keepalive asks the server whether it is still there while the connection is open;
+   * 15 seconds when missing, `0` turns keepalive off. After `keepaliveCountMax` unanswered ones the
+   * connection is dropped, its operations fail with `LegacyUnavailableError` and the next one
+   * connects again. Wins over `keepaliveInterval` of `.native(...)`.
+   */
+  readonly keepaliveIntervalMs?: number | undefined;
+  /**
+   * How many keepalives in a row may stay unanswered before the connection is dropped; 3 when
+   * missing. Wins over `keepaliveCountMax` of `.native(...)`.
+   */
+  readonly keepaliveCountMax?: number | undefined;
 }
 
 /**
  * The fields of an SSH driver's config: `<PREFIX>_HOST`, `_PORT`, `_USER`, `_PASSWORD`,
  * `_PRIVATE_KEY`, `_PASSPHRASE`, `_HOST_FINGERPRINT`, `_IS_HOST_KEY_UNCHECKED`,
- * `_CONNECT_TIMEOUT_MS` and `_TIMEOUT_MS`. The config of every driver over SSH extends it under its
+ * `_CONNECT_TIMEOUT_MS`, `_TIMEOUT_MS`, `_KEEPALIVE_INTERVAL_MS` and `_KEEPALIVE_COUNT_MAX`. The config of every driver over SSH extends it under its
  * own `@Config` (`dsr.5.7`). ssh2 reads no environment variable, so there are no aliases.
  */
 export class LegacySshCommonConfig implements LegacySshOptions {
@@ -59,10 +86,14 @@ export class LegacySshCommonConfig implements LegacySshOptions {
   @Field('text | undefined') @Sealed() hostFingerprint: string | undefined;
   /** Whether any host key is taken without `hostFingerprint`; only on a developer machine. */
   @Field('boolean | undefined') @Sealed() isHostKeyUnchecked: boolean | undefined;
-  /** How long connecting may take; ssh2's default (20 seconds) when missing. */
+  /** How long connecting may take; 20 seconds (ssh2's) when missing, `0` for no limit. */
   @Field('integer | undefined') connectTimeoutMs: number | undefined;
-  /** How long one operation may take; no limit when missing. */
+  /** How long one operation may take; 5 minutes when missing, `0` for no limit. */
   @Field('integer | undefined') timeoutMs: number | undefined;
+  /** How often a keepalive is sent; 15 seconds when missing, `0` turns keepalive off. */
+  @Field('integer | undefined') keepaliveIntervalMs: number | undefined;
+  /** How many unanswered keepalives drop the connection; 3 when missing. */
+  @Field('integer | undefined') keepaliveCountMax: number | undefined;
 }
 
 /**

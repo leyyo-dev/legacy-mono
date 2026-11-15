@@ -40,7 +40,7 @@ export interface LegacySshExecOptions {
   readonly env?: Readonly<Record<string, string>> | undefined;
   /** What the command reads on its standard input; nothing (closed) when missing. */
   readonly stdin?: string | Uint8Array | Readable | undefined;
-  /** How long the command may run; the connection's `timeoutMs` when missing. */
+  /** How long the command may run; the connection's `timeoutMs` when missing, `0` for no limit. */
   readonly timeoutMs?: number | undefined;
   /**
    * How many bytes the command may write to its output and its error output together; 16 MiB
@@ -76,6 +76,21 @@ const OWN_KEYS = [
   'hostHash',
   'readyTimeout',
 ] as const;
+
+/** How long one operation may take when the options give no `timeoutMs`: 5 minutes. */
+const TIMEOUT_MS = 5 * 60 * 1000;
+
+/** How often a keepalive is sent when the options give no `keepaliveIntervalMs`: 15 seconds. */
+const KEEPALIVE_INTERVAL_MS = 15 * 1000;
+
+/** How many unanswered keepalives drop the connection when the options give none. */
+const KEEPALIVE_COUNT_MAX = 3;
+
+/**
+ * How long `close` waits for the server to close the connection after saying goodbye: 5 seconds.
+ * A server that went silent never does, so the socket is destroyed then.
+ */
+const CLOSE_GRACE_MS = 5 * 1000;
 
 /** How many bytes of output `exec` collects when its options give no limit: 16 MiB. */
 const MAX_OUTPUT_BYTES = 16 * 1024 * 1024;
@@ -205,7 +220,16 @@ export class LegacySsh<O extends LegacySshOptions = LegacySshOptions> extends Le
       return;
     }
     await new Promise<void>((resolve) => {
+      // A server that went silent never closes its side: the socket is destroyed after a grace.
+      const timer = setTimeout(() => {
+        log.warn('The SSH server did not close the connection in time; it is destroyed', {
+          connection: this.name,
+          graceMs: CLOSE_GRACE_MS,
+        });
+        this._destroy(native);
+      }, CLOSE_GRACE_MS);
       native.once('close', () => {
+        clearTimeout(timer);
         resolve();
       });
       native.end();
@@ -271,16 +295,18 @@ export class LegacySsh<O extends LegacySshOptions = LegacySshOptions> extends Le
   }
 
   /**
-   * Runs an operation within the connection's `timeoutMs` (or the one given): on time out,
-   * `cancel` runs and the operation fails with `LegacyTimeoutError`; the connection stays up.
+   * Runs an operation within the connection's `timeoutMs` (or the one given; 5 minutes when both
+   * are missing, none for `0`): on time out, `cancel` runs and the operation fails with
+   * `LegacyTimeoutError`; the connection stays up.
    */
   protected limit<T>(
     op: string,
     work: Promise<T>,
-    timeoutMs = this.resolved().timeoutMs,
+    given?: number,
     cancel?: () => void,
   ): Promise<T> {
-    if (timeoutMs === undefined) {
+    const timeoutMs = given ?? this.timeoutMs();
+    if (timeoutMs <= 0) {
       return work;
     }
     let timer: NodeJS.Timeout | undefined;
@@ -293,6 +319,20 @@ export class LegacySsh<O extends LegacySshOptions = LegacySshOptions> extends Le
     return Promise.race([work, expired]).finally(() => {
       clearTimeout(timer);
     });
+  }
+
+  /** How long one operation may take: the options' `timeoutMs`, 5 minutes when missing. */
+  protected timeoutMs(): number {
+    return this.resolved().timeoutMs ?? TIMEOUT_MS;
+  }
+
+  /**
+   * Destroys the socket of the client. ssh2's `destroy()` skips a socket that `end()` already
+   * ended, and the `close` of a silent server never comes then; its socket is `_sock`.
+   */
+  private _destroy(client: Client): void {
+    client.destroy();
+    (client as unknown as { _sock?: { destroy(): void } })._sock?.destroy();
   }
 
   /** Connects the client once: resolves when it is ready, rejects with its error. */
@@ -341,6 +381,7 @@ export class LegacySsh<O extends LegacySshOptions = LegacySshOptions> extends Le
     const library = (this.library ?? {}) as ConnectConfig;
     this.warnOwned(library, OWN_KEYS);
     const { password, privateKey, passphrase, connectTimeoutMs } = options;
+    const { keepaliveIntervalMs, keepaliveCountMax } = options;
     const fingerprint = this._fingerprintOf(options);
     this._config = {
       ...library,
@@ -352,6 +393,8 @@ export class LegacySsh<O extends LegacySshOptions = LegacySshOptions> extends Le
       ...(privateKey === undefined ? {} : { privateKey }),
       ...(passphrase === undefined ? {} : { passphrase }),
       ...(connectTimeoutMs === undefined ? {} : { readyTimeout: connectTimeoutMs }),
+      keepaliveInterval: keepaliveIntervalMs ?? library.keepaliveInterval ?? KEEPALIVE_INTERVAL_MS,
+      keepaliveCountMax: keepaliveCountMax ?? library.keepaliveCountMax ?? KEEPALIVE_COUNT_MAX,
     };
     return this._config;
   }
@@ -527,9 +570,7 @@ export class LegacySsh<O extends LegacySshOptions = LegacySshOptions> extends Le
         this._write(opened, stdin);
       });
     });
-    return this.limit(op, work, options.timeoutMs ?? this.resolved().timeoutMs, () =>
-      channel?.close(),
-    );
+    return this.limit(op, work, options.timeoutMs, () => channel?.close());
   }
 
   /** Gives the command its standard input, then closes it; `_exec` listens to a stream's errors. */

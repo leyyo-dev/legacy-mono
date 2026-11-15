@@ -41,8 +41,8 @@ export class LegacyLdapConfig implements LegacyLdapOptions {
   @Field('text | undefined') @Sealed() baseDn: string | undefined;
   /** `LEGACY_LDAP_START_TLS`: whether an `ldap://` connection is upgraded with StartTLS. */
   @Field('boolean | undefined') @Sealed() startTls: boolean | undefined;
-  /** `LEGACY_LDAP_CONNECT_TIMEOUT_MS`: how long connecting may take; no limit when missing. */
+  /** `LEGACY_LDAP_CONNECT_TIMEOUT_MS`: how long connecting may take; 10 s when missing, `0` for no limit. */
   @Field('integer | undefined') connectTimeoutMs: number | undefined;
-  /** `LEGACY_LDAP_TIMEOUT_MS`: how long one operation may take; no limit when missing. */
+  /** `LEGACY_LDAP_TIMEOUT_MS`: how long one operation may take; 30 s when missing, `0` for no limit. */
   @Field('integer | undefined') timeoutMs: number | undefined;
 }

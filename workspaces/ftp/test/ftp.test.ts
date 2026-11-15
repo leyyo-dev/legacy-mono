@@ -261,10 +261,13 @@ describe('[3.1] FTP without a server', () => {
       [reply(501), LegacyRequestError],
       [reply(502), LegacyRequestError],
       [reply(504), LegacyRequestError],
-      [reply(451), LegacySystemError],
+      [reply(450), LegacyTimeoutError],
+      [reply(451), LegacyTimeoutError],
+      [reply(500), LegacySystemError],
       [socket('ECONNREFUSED'), LegacyUnavailableError],
       [socket('ECONNRESET'), LegacyUnavailableError],
-      [new Error('Timeout (control socket)'), LegacyUnavailableError],
+      [new Error('Timeout (control socket)'), LegacyTimeoutError],
+      [new Error('Timeout (data socket)'), LegacyTimeoutError],
       [new Error('Server closed connection unexpectedly.'), LegacyUnavailableError],
       [new Error('Client is closed because x'), LegacyUnavailableError],
       [new Error('other'), LegacySystemError],
@@ -329,6 +332,83 @@ describe('[3.1] FTP without a server', () => {
       expect(mapped, String(code)).not.toBeInstanceOf(ServiceUnavailableError);
     }
     expect(ftp.mapError(reply(421))).toBeInstanceOf(LegacyUnavailableError);
+  });
+
+  it('[3.1.8] an idle timeout of a socket or a temporary reply (450, 451) fails that operation only', () => {
+    const ftp = LegacyFtp.create('idle').configure({ host: 'localhost' }).attach();
+    const reply = (code: number): Error => new basicFtp.FTPError({ code, message: String(code) });
+    for (const error of [
+      new Error('Timeout (control socket)'),
+      new Error('Timeout (data socket)'),
+      reply(450),
+      reply(451),
+    ]) {
+      const mapped = ftp.mapError(error);
+      expect(mapped, error.message).toBeInstanceOf(LegacyTimeoutError);
+      expect(mapped, error.message).not.toBeInstanceOf(ServiceUnavailableError);
+    }
+  });
+
+  it('[3.1.9] a temporary file a dropped upload left is removed after the next login', async () => {
+    // A control connection that logs in and answers every command; it keeps what it was sent.
+    const commands: string[] = [];
+    const server = createServer((socket) => {
+      sockets.add(socket);
+      // The client drops the connection on purpose; a reset is expected, not a failure.
+      socket.on('error', () => undefined);
+      socket.write('220 ready\r\n');
+      let buffer = '';
+      socket.on('data', (chunk: Buffer) => {
+        buffer += chunk.toString('utf8');
+        for (let end = buffer.indexOf('\r\n'); end >= 0; end = buffer.indexOf('\r\n')) {
+          const line = buffer.slice(0, end);
+          buffer = buffer.slice(end + 2);
+          commands.push(line);
+          const verb = line.split(' ')[0]?.toUpperCase();
+          const answer =
+            verb === 'USER'
+              ? '331 password'
+              : verb === 'PASS'
+                ? '230 in'
+                : verb === 'PWD'
+                  ? '257 "/"'
+                  : verb === 'FEAT'
+                    ? '211 end'
+                    : verb === 'DELE'
+                      ? '250 removed'
+                      : '200 ok';
+          socket.write(`${answer}\r\n`);
+        }
+      });
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const address = server.address();
+    const serverPort = typeof address === 'object' && address !== null ? address.port : 0;
+    // The upload drops the control connection, as a network failure in the middle would.
+    const upload = vi.spyOn(basicFtp.Client.prototype, 'uploadFrom').mockImplementation(function (
+      this: InstanceType<typeof basicFtp.Client>,
+    ) {
+      this.close();
+      return Promise.reject(new Error('Server closed connection unexpectedly.'));
+    });
+    const ftp = LegacyFtp.create('leftover')
+      .configure({ host: '127.0.0.1', port: serverPort, user: 'u', password: 'p' })
+      .attach();
+    try {
+      await ftp.connect();
+      await expect(ftp.write('a.txt', 'x')).rejects.toThrow(LegacyUnavailableError);
+      const temp = upload.mock.calls[0]?.[1];
+      expect(temp).toMatch(/^\/\.a\.txt\.[0-9a-f]{8}\.part$/);
+      expect(commands.filter((c) => c.startsWith('DELE'))).toEqual([]);
+      await ftp.remove('b.txt');
+      expect(commands.filter((c) => c.startsWith('DELE'))).toEqual([
+        `DELE ${String(temp)}`,
+        'DELE /b.txt',
+      ]);
+    } finally {
+      await ftp.close();
+      await new Promise((resolve) => server.close(resolve));
+    }
   });
 });
 

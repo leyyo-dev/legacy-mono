@@ -30,6 +30,12 @@ import type { LegacyLdapScope } from './legacy-ldap-scope.ts';
 /** The keys of ldapts' `ClientOptions` that the options of the connection set. */
 const OWN_KEYS = ['url', 'timeout', 'connectTimeout', 'autoRebind'] as const;
 
+/** How long one operation may take when the options give no `timeoutMs`: 30 seconds. */
+const TIMEOUT_MS = 30 * 1000;
+
+/** How long connecting may take when the options give no `connectTimeoutMs`: 10 seconds. */
+const CONNECT_TIMEOUT_MS = 10 * 1000;
+
 /**
  * The library's own options of `.native(...)`: ldapts' `ClientOptions` (`tlsOptions` with a CA or
  * `rejectUnauthorized`, `strictDN`, `createConnection`). The server and the timeouts are the
@@ -107,10 +113,14 @@ const RESULT_CODES: Readonly<Record<number, LegacyErrorClass>> = {
   34: LegacyRequestError, // invalidDNSyntax
   48: LegacyAuthenticationError, // inappropriateAuthentication
   49: LegacyAuthenticationError, // invalidCredentials
+  // No right to this entry or operation; the package has no class of its own for a permission
+  // refused on one entry, so it is a problem of the setup (the bind DN's rights), like 49.
   50: LegacyAuthenticationError, // insufficientAccessRights
-  // An answer of the server to one operation: the connection is up, so never unavailable.
-  51: LegacyTimeoutError, // busy
-  52: LegacyTimeoutError, // unavailable
+  // The server is too busy for the operation: throttling, a 429 (2026-11-15); the connection is up.
+  51: LegacyQuotaError, // busy
+  // The server is shutting down or a subsystem it needs is offline: it cannot serve the
+  // connection, which is marked down until a probe succeeds.
+  52: LegacyUnavailableError, // unavailable
   // The server will not do it by its own policy: not the caller's input, not over by retrying (500).
   53: LegacySystemError, // unwillingToPerform
   64: LegacyRequestError, // namingViolation
@@ -368,8 +378,9 @@ export class LegacyLdap extends LegacyBase<Client, LegacyLdapOptions> {
     return new Client({
       ...(this.library as LegacyLdapNative | undefined),
       url,
-      ...(connectTimeoutMs === undefined ? {} : { connectTimeout: connectTimeoutMs }),
-      ...(timeoutMs === undefined ? {} : { timeout: timeoutMs }),
+      // ldapts waits without a limit when they are missing; 0 keeps that.
+      connectTimeout: connectTimeoutMs ?? CONNECT_TIMEOUT_MS,
+      timeout: timeoutMs ?? TIMEOUT_MS,
     });
   }
 

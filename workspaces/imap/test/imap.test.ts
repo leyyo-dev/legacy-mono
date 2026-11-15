@@ -1,4 +1,5 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { PassThrough, Readable } from 'node:stream';
 import { text } from 'node:stream/consumers';
 import { config, DeveloperError, envSource } from '@leyyo/core';
 import { testTool } from '@leyyo/core/testing';
@@ -96,7 +97,7 @@ describe('[1.1] IMAP without a server', () => {
       [error({ serverResponseCode: 'ALREADYEXISTS' }), LegacyConflictError],
       [error({ serverResponseCode: 'OVERQUOTA' }), LegacyQuotaError],
       [error({ serverResponseCode: 'LIMIT' }), LegacyQuotaError],
-      [error({ code: 'ETHROTTLE' }), LegacyTimeoutError],
+      [error({ code: 'ETHROTTLE' }), LegacyQuotaError],
       [error({ code: 'ECONNREFUSED' }), LegacyUnavailableError],
       [error({ code: 'NoConnection' }), LegacyUnavailableError],
       [error({ code: 'CONNECT_TIMEOUT' }), LegacyUnavailableError],
@@ -178,6 +179,92 @@ describe('[1.1] IMAP without a server', () => {
     expect(await pending).toBeInstanceOf(LegacyUnavailableError);
     expect(flows).toHaveLength(2);
     expect(closes.mock.contexts).toContain(flows[1]);
+  });
+
+  /** A connection on a fake client: usable, with its lock and download replaced. */
+  const fakeOpen = async (
+    name: string,
+    options: Partial<LegacyImapOptions> = {},
+  ): Promise<{ db: LegacyImap; release: ReturnType<typeof vi.fn>; lockOptions: unknown[] }> => {
+    const proto = imapflow.ImapFlow.prototype;
+    vi.spyOn(proto, 'connect').mockResolvedValue();
+    const release = vi.fn();
+    const lockOptions: unknown[] = [];
+    vi.spyOn(proto, 'getMailboxLock').mockImplementation((_path, given) => {
+      lockOptions.push(given);
+      return Promise.resolve({ path: 'INBOX', release } as never);
+    });
+    const db = LegacyImap.create(name)
+      .configure({ ...offline, ...options })
+      .attach();
+    await db.connect();
+    (db.native as unknown as { usable: boolean }).usable = true;
+    return { db, release, lockOptions };
+  };
+
+  it('[1.1.7] a download nobody reads is destroyed after 60 seconds and frees the mailbox', async () => {
+    const { db, release } = await fakeOpen('idle');
+    // A message larger than what the streams buffer, so it waits for a reader.
+    const content = new PassThrough();
+    content.write(Buffer.alloc(256 * 1024));
+    vi.spyOn(imapflow.ImapFlow.prototype, 'download').mockResolvedValue({
+      meta: {},
+      content,
+    });
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const stream = await db.download('INBOX', 1);
+      const failed = new Promise<unknown>((resolve) => stream.once('error', resolve));
+      await vi.advanceTimersByTimeAsync(59_000);
+      expect(release).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1_000);
+      const error = await failed;
+      expect(error).toBeInstanceOf(LegacyTimeoutError);
+      expect((error as LegacyTimeoutError).params).toMatchObject({
+        op: 'download',
+        idleTimeoutMs: 60_000,
+      });
+      await vi.waitFor(() => {
+        expect(release).toHaveBeenCalledOnce();
+      });
+      expect(content.destroyed).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('[1.1.8] a download read to its end, or destroyed, frees the mailbox once; idle 0 waits', async () => {
+    const { db, release } = await fakeOpen('read', { downloadIdleTimeoutMs: 0 });
+    const download = vi.spyOn(imapflow.ImapFlow.prototype, 'download');
+    download.mockResolvedValueOnce({ meta: {}, content: Readable.from(['a', 'b']) });
+    expect(await text(await db.download('INBOX', 1))).toBe('ab');
+    await vi.waitFor(() => {
+      expect(release).toHaveBeenCalledOnce();
+    });
+    const content = new PassThrough();
+    download.mockResolvedValueOnce({ meta: {}, content });
+    const stream = await db.download('INBOX', 2);
+    stream.destroy();
+    await vi.waitFor(() => {
+      expect(release).toHaveBeenCalledTimes(2);
+    });
+    expect(content.destroyed).toBe(true);
+  });
+
+  it('[1.1.9] the mailbox lock is waited for 30 seconds by default; then LegacyTimeoutError', async () => {
+    const { db, lockOptions } = await fakeOpen('lock');
+    vi.spyOn(imapflow.ImapFlow.prototype, 'list').mockResolvedValue([]);
+    vi.spyOn(imapflow.ImapFlow.prototype, 'search').mockResolvedValue([]);
+    await db.search('INBOX', { all: true });
+    expect(lockOptions).toEqual([{ readOnly: true, acquireTimeout: 30_000 }]);
+    const { db: off, lockOptions: offOptions } = await fakeOpen('lock-off', { lockTimeoutMs: 0 });
+    await off.search('INBOX', { all: true });
+    expect(offOptions.at(-1)).toEqual({ readOnly: true });
+    const mapped = db.mapError(
+      Object.assign(new Error('Timed out waiting for mailbox lock'), { code: 'LockTimeout' }),
+    );
+    expect(mapped).toBeInstanceOf(LegacyTimeoutError);
+    expect(mapped).not.toBeInstanceOf(LegacyUnavailableError);
   });
 });
 
@@ -295,6 +382,8 @@ describe('[3.1] config', () => {
     vi.stubEnv('LEGACY_IMAP_PASSWORD', 'secret');
     vi.stubEnv('LEGACY_IMAP_CONNECT_TIMEOUT_MS', '3000');
     vi.stubEnv('LEGACY_IMAP_TIMEOUT_MS', '60000');
+    vi.stubEnv('LEGACY_IMAP_LOCK_TIMEOUT_MS', '5000');
+    vi.stubEnv('LEGACY_IMAP_DOWNLOAD_IDLE_TIMEOUT_MS', '0');
     vi.stubEnv('LEGACY_IMAP_BILLING_HOST', 'outlook.office365.com');
     vi.stubEnv('LEGACY_IMAP_BILLING_USER', 'billing@example.com');
     vi.stubEnv('LEGACY_IMAP_BILLING_ACCESS_TOKEN', 'token');
@@ -309,6 +398,8 @@ describe('[3.1] config', () => {
       password: 'secret',
       connectTimeoutMs: 3000,
       timeoutMs: 60000,
+      lockTimeoutMs: 5000,
+      downloadIdleTimeoutMs: 0,
     });
     expect(billing.$leyyo.options()).toMatchObject({
       host: 'outlook.office365.com',

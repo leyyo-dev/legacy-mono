@@ -61,8 +61,11 @@ export class LegacySoapConfig implements LegacySoapConf {
   @Field('leyyo.legacy.soap.LegacySoapPasswordType')
   @Sealed()
   passwordType: LegacySoapPasswordType = 'text';
-  /** `LEGACY_SOAP_CONNECT_TIMEOUT_MS`: how long loading the WSDL and the health check may take. */
+  /**
+   * `LEGACY_SOAP_CONNECT_TIMEOUT_MS`: how long loading the WSDL and the health check may take;
+   * `timeoutMs` when missing, `0` for no limit.
+   */
   @Field('integer | undefined') connectTimeoutMs: number | undefined;
-  /** `LEGACY_SOAP_TIMEOUT_MS`: how long one call may take. */
+  /** `LEGACY_SOAP_TIMEOUT_MS`: how long one call may take; 60 s when missing, `0` for no limit. */
   @Field('integer | undefined') timeoutMs: number | undefined;
 }

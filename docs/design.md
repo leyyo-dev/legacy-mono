@@ -33,8 +33,8 @@ Decided 2026-11-08.
   `LegacySystemError`.
 - Only `LegacyUnavailableError` (the system cannot be reached, the connection broke) marks an
   optional connection down (2026-11-14). A refused right is `LegacyAuthenticationError` (500, a
-  setup problem), a per-operation timeout or a busy / throttled / unavailable answer
-  `LegacyTimeoutError` (504); `measure` reports only the package's own errors, never one that came
+  setup problem), a per-operation timeout or a refusal for now `LegacyTimeoutError` (504), a busy
+  or throttled answer `LegacyQuotaError` (429, decision 7); `measure` reports only the package's own errors, never one that came
   from the caller (a stream).
 - The file transfer drivers (SFTP, FTP) implement one interface, `LegacyFiles` (`list`,
   `stat`, `exists`, `read`, `readStream`, `write`, `rename`, `remove`, `mkdir`, `rmdir`), with
@@ -61,3 +61,35 @@ Decided 2026-11-08.
    sends `opened` after a successful `connect()` and `closed` from `close()`, through
    `sourceHookTool` of `@leyyo/core`, so every driver has them. Secrets of the driver's config go
    out as HMAC digests; nothing is built without a hook; a hook never fails the work.
+7. **Throttling is a 429** (the user, 2026-11-15). A busy or throttled answer of a legacy system
+   is `LegacyQuotaError`, a `TooManyRequestsError` (429), in every leyyo package; never a 504 and
+   never a 503: a SOAP service's HTTP 429, LDAP's busy (51), imapflow's `ETHROTTLE`. A timeout
+   stays `LegacyTimeoutError` (504), and so do the temporary refusals of one command (FTP 450 and
+   451). Neither marks a connection down. Also decided then:
+   - FTP: basic-ftp's idle timeout of a socket (`Timeout (control socket)`, `Timeout (data
+socket)`) fails that operation only (`LegacyTimeoutError`); basic-ftp closes the client and
+     the next operation connects again. Only while connecting or logging in does a timeout mean
+     the server cannot be reached (`LegacyUnavailableError`). 421 and a dropped or refused
+     connection stay the only ones that mark the connection down.
+   - LDAP: unavailable (52: the server is shutting down or a subsystem it needs is offline) marks
+     the connection down (`LegacyUnavailableError`). insufficientAccessRights (50) stays
+     `LegacyAuthenticationError`: the package has no class of its own for a right refused on one
+     entry (no `ForbiddenError` subclass), and the rights are those of the bind DN, a setup
+     matter.
+8. **Timeouts never wait forever** (the user, 2026-11-15). Every wait on a legacy system has a
+   default: a generous ceiling that only stops waiting forever on a system that went silent,
+   never one that cuts normal work short. Each is an option and a config key with its unit in the
+   name, a tuning field (not sealed), and `0` turns it off. The defaults:
+   | Driver    | Default                                                                                                                                                                                                                                             |
+   | --------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+   | SSH, SFTP | `connectTimeoutMs` 20 s (ssh2's), `timeoutMs` 5 min (a command, a file operation or transfer, the health check), `keepaliveIntervalMs` 15 s with `keepaliveCountMax` 3; `close()` destroys the socket of a server that has not closed it within 5 s |
+   | FTP       | `timeoutMs` 30 s of silence (basic-ftp's)                                                                                                                                                                                                           |
+   | LDAP      | `connectTimeoutMs` 10 s, `timeoutMs` 30 s per request                                                                                                                                                                                               |
+   | SOAP      | `timeoutMs` 60 s; `connectTimeoutMs` (the WSDL, the health check) is `timeoutMs` when missing                                                                                                                                                       |
+   | IMAP      | `connectTimeoutMs` 90 s and `timeoutMs` 5 min (imapflow's), `lockTimeoutMs` 30 s, `downloadIdleTimeoutMs` 60 s                                                                                                                                      |
+   - The temporary file of a failed write (FTP `.part`, SFTP `.tmp`) that could not be removed
+     then, because the connection was gone or did not answer, is kept by path (at most 100) and
+     removed after the next connect; one the server refuses is logged and given up, those kept at
+     `close()` are logged.
+   - SFTP: ssh2 sends nothing for a request on a closed channel and never answers it, so every
+     call stops (`LegacyUnavailableError`) when its channel closes.

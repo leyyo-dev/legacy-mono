@@ -1,6 +1,6 @@
 import { createReadStream } from 'node:fs';
 import { Readable } from 'node:stream';
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { config, DeveloperError, envSource, sourceHookTool, type SourceOpened } from '@leyyo/core';
 import { testTool } from '@leyyo/core/testing';
 import {
@@ -285,6 +285,112 @@ describe('[3] fake SSH server', () => {
       });
     });
   });
+
+  describe('[3.3] a server that stops answering', () => {
+    let dead: FakeSshServer;
+    const deadOptions = (): LegacySshOptions => ({
+      host: '127.0.0.1',
+      port: dead.port,
+      user: FAKE_USER,
+      password: FAKE_PASSWORD,
+      hostFingerprint: dead.fingerprint,
+    });
+
+    beforeEach(async () => {
+      dead = await startFakeSshServer();
+    });
+
+    afterEach(async () => {
+      vi.useRealTimers();
+      await dead.stop();
+    });
+
+    it('[3.3.1] exec fails after the default timeoutMs of 5 minutes; 0 waits without a limit', async () => {
+      const ssh = LegacySsh.create('dead-exec').configure(deadOptions()).attach();
+      const unlimited = LegacySsh.create('dead-unlimited')
+        .configure({ ...deadOptions(), timeoutMs: 0 })
+        .attach();
+      await ssh.connect();
+      await unlimited.connect();
+      dead.freeze();
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      const pending = testTool.rejectionOf(ssh.exec('echo never'));
+      let isOpenEnded = true;
+      const ended = (): void => {
+        isOpenEnded = false;
+      };
+      void unlimited.exec('echo never').then(ended, ended);
+      await vi.advanceTimersByTimeAsync(299_000);
+      expect(await Promise.race([pending, Promise.resolve('waiting')])).toBe('waiting');
+      await vi.advanceTimersByTimeAsync(1_000);
+      const error = await pending;
+      expect(error).toBeInstanceOf(LegacyTimeoutError);
+      expect((error as LegacyTimeoutError).params).toMatchObject({
+        op: 'exec',
+        timeoutMs: 300_000,
+      });
+      await vi.advanceTimersByTimeAsync(3_600_000);
+      expect(isOpenEnded).toBe(true);
+      vi.useRealTimers();
+      for (const client of [ssh.native, unlimited.native]) {
+        client.destroy();
+      }
+      await ssh.close();
+      await unlimited.close();
+    });
+
+    it('[3.3.2] keepalive is on by default (15 s, 3 times) and drops a dead connection', async () => {
+      const ssh = LegacySsh.create('dead-keepalive').configure(deadOptions()).attach();
+      await ssh.connect();
+      const { config: given } = ssh.native as unknown as {
+        config: { keepaliveInterval: number; keepaliveCountMax: number };
+      };
+      expect(given).toMatchObject({ keepaliveInterval: 15_000, keepaliveCountMax: 3 });
+      await ssh.close();
+      const quick = LegacySsh.create('dead-quick')
+        .configure({ ...deadOptions(), keepaliveIntervalMs: 50, keepaliveCountMax: 2 })
+        .attach();
+      await quick.connect();
+      dead.freeze();
+      const startedAt = Date.now();
+      // Without keepalive the command would wait for the 5 minutes of timeoutMs.
+      const error = await testTool.rejectionOf(quick.exec('echo never'));
+      expect(error).toBeInstanceOf(LegacyUnavailableError);
+      expect(Date.now() - startedAt).toBeLessThan(3_000);
+      await quick.close();
+    });
+
+    it('[3.3.3] keepaliveIntervalMs 0 turns keepalive off', async () => {
+      const ssh = LegacySsh.create('no-keepalive')
+        .configure({ ...deadOptions(), keepaliveIntervalMs: 0 })
+        .attach();
+      await ssh.connect();
+      const { config: given } = ssh.native as unknown as { config: { keepaliveInterval: number } };
+      expect(given.keepaliveInterval).toBe(0);
+      await ssh.close();
+    });
+
+    it('[3.3.4] close of a dead connection ends after 5 seconds instead of waiting forever', async () => {
+      const ssh = LegacySsh.create('dead-close').configure(deadOptions()).attach();
+      await ssh.connect();
+      const client = ssh.native;
+      dead.freeze();
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      let isClosed = false;
+      const closing = ssh.close().then(() => {
+        isClosed = true;
+      });
+      await vi.advanceTimersByTimeAsync(4_900);
+      expect(isClosed).toBe(false);
+      await vi.advanceTimersByTimeAsync(100);
+      vi.useRealTimers();
+      await closing;
+      expect(isClosed).toBe(true);
+      await vi.waitFor(() => {
+        expect((client as unknown as { _sock: { destroyed: boolean } })._sock.destroyed).toBe(true);
+      });
+    });
+  });
 });
 
 describe('[4.1] errors without a server', () => {
@@ -367,6 +473,16 @@ describe('[4.2] config', () => {
       passphrase: 'phrase',
       connectTimeoutMs: 1000,
     });
+  });
+
+  it('[4.2.2] reads the keepalive settings', () => {
+    vi.stubEnv('LEGACY_SSH_HOST', 'one');
+    vi.stubEnv('LEGACY_SSH_USER', 'ada');
+    vi.stubEnv('LEGACY_SSH_KEEPALIVE_INTERVAL_MS', '0');
+    vi.stubEnv('LEGACY_SSH_KEEPALIVE_COUNT_MAX', '5');
+    const main = LegacySsh.create().configure(LEGACY_SSH_CONFIG).attach();
+    config.load({ sources: [envSource()] });
+    expect(main.$leyyo.options()).toMatchObject({ keepaliveIntervalMs: 0, keepaliveCountMax: 5 });
   });
 });
 

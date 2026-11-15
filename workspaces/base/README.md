@@ -50,7 +50,9 @@ class InvoiceImport {
 | `native`, `mapError(e, op?)`                        | the library's client; its errors turned into the classes |
 | `legacies.get(name?)`, `legacies.get(Class, name?)` | the connection of a name, typed by its class             |
 
-The options every driver shares are `connectTimeoutMs` and `timeoutMs`. The file transfer drivers
+The options every driver shares are `connectTimeoutMs` and `timeoutMs`. Each driver gives them a
+default (its README lists them): a generous ceiling that only stops waiting forever on a system
+that went silent, never one that cuts normal work short; `0` turns a limit off. The file transfer drivers
 (SFTP, FTP) implement `LegacyFiles` (`list`, `stat`, `exists`, `read`, `readStream`, `write`,
 `rename`, `remove`, `mkdir`, `rmdir`), with paths relative to their `root`.
 
@@ -59,9 +61,10 @@ socket codes of a system that cannot be reached, for `errorClassOf`) and `warnOw
 (a warning for each setting of `.native(...)` the driver sets itself).
 
 Errors: `LegacyUnavailableError` (503: the system cannot be reached, the connection broke),
-`LegacyTimeoutError` (504: one operation timed out, or the system answered it busy or throttled),
+`LegacyTimeoutError` (504: one operation timed out, or the system refused it for now),
 `LegacyAuthenticationError` (500: refused credentials or rights, a setup problem),
-`LegacyNotFoundError` (404), `LegacyConflictError` (409), `LegacyQuotaError` (429),
+`LegacyNotFoundError` (404), `LegacyConflictError` (409), `LegacyQuotaError` (429: a limit was
+reached, or the system was busy or throttled the client),
 `LegacyRequestError` (400) and `LegacySystemError`; the library's error is the cause.
 
 ## Hooks

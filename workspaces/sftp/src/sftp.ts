@@ -2,12 +2,13 @@ import { randomUUID } from 'node:crypto';
 import { posix } from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
-import { DeveloperError, type HookSet } from '@leyyo/core';
+import { DeveloperError, logger, type HookSet } from '@leyyo/core';
 import {
   LegacyAuthenticationError,
   LegacyConflictError,
   LegacyNotFoundError,
   LegacyRequestError,
+  LegacyTimeoutError,
   LegacyUnavailableError,
   type LegacyErrorClass,
   type LegacyFileBody,
@@ -38,6 +39,14 @@ type SFTPWrapper = Ssh2.SFTPWrapper;
 type Stats = Ssh2.Stats;
 
 const { STATUS_CODE } = ssh2.utils.sftp;
+
+const log = logger.named('leyyo.legacy.sftp');
+
+/**
+ * How many temporary files of failed writes a connection keeps to remove after it connects again;
+ * beyond it the oldest is given up and logged.
+ */
+const MAX_LEFTOVERS = 100;
 
 /** The status codes of SFTP and their error classes; `FAILURE` is told apart by the operation. */
 const STATUSES: Readonly<Record<number, LegacyErrorClass>> = {
@@ -98,6 +107,13 @@ export class LegacySftp extends LegacySsh<LegacySftpOptions> implements LegacyFi
   private _opening: Promise<SFTPWrapper> | undefined;
   private _rootPath: string | undefined;
   private _sftpLeyyo: LegacySftpLeyyo | undefined;
+  /**
+   * The temporary files (server paths) of failed writes that could not be removed then, because
+   * the channel was gone or did not answer; removed once a new channel opens.
+   */
+  private readonly _leftovers = new Set<string>();
+  /** What waits on each channel and stops when it closes (`_whileOpen`); one listener a channel. */
+  private readonly _closeWaiters = new WeakMap<SFTPWrapper, Set<() => void>>();
 
   /** The setup of an SFTP connection. */
   static override create(name?: string): LegacySftpSetup {
@@ -240,16 +256,19 @@ export class LegacySftp extends LegacySsh<LegacySftpOptions> implements LegacyFi
       try {
         const source = body instanceof Readable ? body : Readable.from([Buffer.from(body)]);
         // A timed out write stops here: its stream is destroyed and the temporary file removed,
-        // so it never renames into place later, over the file of a newer write.
-        await pipeline(source, sftp.createWriteStream(temp, { flags: 'w' }), { signal });
+        // so it never renames into place later, over the file of a newer write. The pipeline
+        // never ends on a channel that closed (ssh2 waits for the answer to closing the remote
+        // file), so the write stops when the channel does.
+        await this._whileOpen(
+          sftp,
+          pipeline(source, sftp.createWriteStream(temp, { flags: 'w' }), { signal }),
+          'write',
+          signal,
+        );
         signal.throwIfAborted();
         await this._place(sftp, temp, file.remote, canOverwrite);
       } catch (e) {
-        await this._call<undefined>((c) => {
-          sftp.unlink(temp, (error) => {
-            c(error, undefined);
-          });
-        }).catch(() => undefined);
+        await this._discard(sftp, temp);
         throw e;
       }
     });
@@ -381,13 +400,27 @@ export class LegacySftp extends LegacySsh<LegacySftpOptions> implements LegacyFi
     return client;
   }
 
-  /** `ping` reads the root's attributes over the SFTP channel. */
+  /** `ping` reads the root's attributes over the SFTP channel, within `timeoutMs`. */
   protected override async check(native: Client): Promise<void> {
     const sftp = await this._channel(native);
     const root = this._root();
-    await this._call<Stats>((c) => {
-      sftp.stat(root === '' ? '.' : root, c);
-    });
+    await this.limit(
+      'ping',
+      this._call<Stats>((c) => {
+        sftp.stat(root === '' ? '.' : root, c);
+      }),
+    );
+  }
+
+  protected override async shut(native: Client): Promise<void> {
+    if (this._leftovers.size > 0) {
+      log.warn('Temporary files of failed writes stay on the server', {
+        connection: this.name,
+        paths: [...this._leftovers],
+      });
+      this._leftovers.clear();
+    }
+    await super.shut(native);
   }
 
   protected override reset(): void {
@@ -414,7 +447,9 @@ export class LegacySftp extends LegacySsh<LegacySftpOptions> implements LegacyFi
       const controller = new AbortController();
       return this.limit(
         op,
-        this._channel(native).then((sftp) => work(sftp, controller.signal)),
+        this._channel(native).then((sftp) =>
+          this._whileOpen(sftp, work(sftp, controller.signal), op),
+        ),
         undefined,
         () => {
           controller.abort();
@@ -431,18 +466,156 @@ export class LegacySftp extends LegacySsh<LegacySftpOptions> implements LegacyFi
     }
     this._opening ??= this._call<SFTPWrapper>((c) => native.sftp(c))
       .then((sftp) => {
+        this._closeWaiters.set(sftp, new Set());
         sftp.on('close', () => {
           if (this._sftp === sftp) {
             this._sftp = undefined;
           }
+          const waiters = this._closeWaiters.get(sftp);
+          this._closeWaiters.delete(sftp);
+          for (const waiter of waiters ?? []) {
+            waiter();
+          }
         });
         this._sftp = sftp;
+        if (this._leftovers.size > 0) {
+          void this._sweep(sftp);
+        }
         return sftp;
       })
       .finally(() => {
         this._opening = undefined;
       });
     return this._opening;
+  }
+
+  /**
+   * Waits for work on the channel, but no longer than the channel is open or `signal` lets it:
+   * ssh2 sends nothing for a request on a closed channel and never answers it.
+   * @throws {LegacyUnavailableError} when the channel closes first; the reason of `signal` when it
+   * aborts first.
+   */
+  private _whileOpen<T>(
+    sftp: SFTPWrapper,
+    work: Promise<T>,
+    op: LegacyOperation,
+    signal?: AbortSignal,
+  ): Promise<T> {
+    let onClose: (() => void) | undefined;
+    let onAbort: (() => void) | undefined;
+    const stopped = new Promise<never>((_resolve, reject) => {
+      onClose = (): void => {
+        reject(new LegacyUnavailableError({ connection: this.name, op }));
+      };
+      onAbort = (): void => {
+        const reason: unknown = signal?.reason;
+        reject(
+          reason instanceof Error ? reason : new LegacyTimeoutError({ connection: this.name, op }),
+        );
+      };
+      const waiters = this._closeWaiters.get(sftp);
+      if (this._sftp !== sftp || waiters === undefined) {
+        onClose();
+        return;
+      }
+      waiters.add(onClose);
+      signal?.addEventListener('abort', onAbort, { once: true });
+    });
+    // The work may still fail after the race is over; nobody waits for it then.
+    work.catch(() => undefined);
+    return Promise.race([work, stopped]).finally(() => {
+      if (onClose !== undefined) {
+        this._closeWaiters.get(sftp)?.delete(onClose);
+      }
+      if (onAbort !== undefined) {
+        signal?.removeEventListener('abort', onAbort);
+      }
+    });
+  }
+
+  /**
+   * Removes the temporary file of a failed write. When the channel is gone (the request would
+   * never be sent) or the server does not answer within `timeoutMs`, the file is kept for
+   * `_sweep`, which removes it once a new channel opens.
+   */
+  private async _discard(sftp: SFTPWrapper, temp: string): Promise<void> {
+    if (this._sftp !== sftp) {
+      this._leave(temp);
+      return;
+    }
+    try {
+      await this._missing(this.limit('write', this._unlink(sftp, temp)));
+    } catch (e) {
+      if (this._isAnswer(e)) {
+        log.warn('The temporary file of a failed write could not be removed', {
+          connection: this.name,
+          path: temp,
+          error: e,
+        });
+      } else {
+        this._leave(temp);
+      }
+    }
+  }
+
+  /** Keeps a temporary file to remove later; the oldest is given up beyond `MAX_LEFTOVERS`. */
+  private _leave(temp: string): void {
+    this._leftovers.add(temp);
+    if (this._leftovers.size > MAX_LEFTOVERS) {
+      const [oldest] = this._leftovers;
+      if (oldest !== undefined) {
+        this._leftovers.delete(oldest);
+        log.warn('The temporary file of a failed write stays on the server', {
+          connection: this.name,
+          path: oldest,
+        });
+      }
+    }
+  }
+
+  /**
+   * Removes the temporary files that failed writes left, on a new channel; one that the server
+   * refuses is logged and given up, one that meets a lost channel again waits for the next one.
+   */
+  private async _sweep(sftp: SFTPWrapper): Promise<void> {
+    for (const temp of [...this._leftovers]) {
+      if (this._sftp !== sftp) {
+        return;
+      }
+      try {
+        await this._missing(this.limit('write', this._unlink(sftp, temp)));
+        this._leftovers.delete(temp);
+      } catch (e) {
+        if (this._isAnswer(e)) {
+          this._leftovers.delete(temp);
+          log.warn('The temporary file of a failed write could not be removed', {
+            connection: this.name,
+            path: temp,
+            error: e,
+          });
+        }
+      }
+    }
+  }
+
+  /** Removes a file on the server. */
+  private _unlink(sftp: SFTPWrapper, remote: string): Promise<undefined> {
+    return this._call<undefined>((c) => {
+      sftp.unlink(remote, (e) => {
+        c(e, undefined);
+      });
+    });
+  }
+
+  /**
+   * Whether an error is an answer of the server (a status code other than a lost connection), so
+   * asking again would not help.
+   */
+  private _isAnswer(e: unknown): boolean {
+    const code = (e as { code?: unknown } | undefined)?.code;
+    return (
+      e instanceof Error && typeof code === 'number' && STATUSES[code] !== LegacyUnavailableError
+    );
   }
 
   /**

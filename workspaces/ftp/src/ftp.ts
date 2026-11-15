@@ -55,6 +55,10 @@ const CODES: Readonly<Partial<Record<number, LegacyErrorClass>>> = {
   // fails (504, retrying may help) and the connection is not marked down.
   425: LegacyTimeoutError, // cannot open the data connection
   426: LegacyTimeoutError, // data connection closed, transfer aborted
+  // A temporary refusal of one command; the connection is up, so it fails that operation only
+  // and retrying later may help (504), like a busy answer of the other drivers.
+  450: LegacyTimeoutError, // file unavailable for now (busy, locked)
+  451: LegacyTimeoutError, // action aborted: a local error of the server
   452: LegacyQuotaError, // insufficient storage
   501: LegacyRequestError, // syntax error in the arguments
   502: LegacyRequestError, // command not implemented
@@ -66,9 +70,23 @@ const CODES: Readonly<Partial<Record<number, LegacyErrorClass>>> = {
   553: LegacyRequestError, // file name not allowed
 };
 
-/** basic-ftp's own errors of a lost or timed out connection; they carry no code. */
+/** basic-ftp's own errors of a lost connection; they carry no code. */
 const DROPPED =
-  /^(Timeout \(|Server closed connection unexpectedly|Client is closed|User closed client|Socket closed due to)/;
+  /^(Server closed connection unexpectedly|Client is closed|User closed client|Socket closed due to)/;
+
+/**
+ * The start of basic-ftp's error of a socket that was idle longer than its `timeout` (`Timeout
+ * (control socket)`, `Timeout (data socket)`). It closes the client, and the next operation connects
+ * again; so after a login it fails that operation only (504) and never marks the connection
+ * down. While connecting or logging in it means the server cannot be reached (`_login`).
+ */
+const TIMEOUT = 'Timeout (';
+
+/**
+ * How many temporary files of failed uploads a connection keeps to remove after the next login;
+ * beyond it the oldest is given up and logged.
+ */
+const MAX_LEFTOVERS = 100;
 
 /** The file types of basic-ftp's listings. */
 const TYPES: Readonly<Record<FileType, LegacyFileType>> = {
@@ -87,16 +105,22 @@ const ROOT_ENTRY: LegacyFileEntry = { name: '', path: '', type: 'directory', siz
  *
  * One control connection per connection; its operations run one after another, in the order they
  * were called (FTP does one command at a time). A dropped connection is opened again by the next
- * operation; the operation that saw the drop fails with `LegacyUnavailableError`. Transfers are
- * always passive. `write` uploads into a temporary name next to the file and renames it into
- * place. A stream of `readStream` holds the connection until it is read to its end or destroyed.
- * Paths are relative to `root`: an absolute path (a leading `/`) or one with `..` is refused with
+ * operation; the operation that saw the drop fails with `LegacyUnavailableError`, one that saw an
+ * idle timeout of a socket with `LegacyTimeoutError`. Transfers are always passive. `write`
+ * uploads into a temporary name next to the file and renames it into place. A stream of
+ * `readStream` holds the connection until it is read to its end or destroyed. Paths are relative
+ * to `root`: an absolute path (a leading `/`) or one with `..` is refused with
  * `LegacyRequestError`, thrown by the call itself.
  */
 export class LegacyFtp extends LegacyBase<Client, LegacyFtpOptions> implements LegacyFiles {
   private readonly _library: LegacyFtpNative;
   private _queue: Promise<unknown> = Promise.resolve();
   private _root = '/';
+  /**
+   * The temporary files (absolute paths) of uploads that failed with the control connection: they
+   * could not be removed then, so the next login removes them.
+   */
+  private readonly _leftovers = new Set<string>();
 
   /** The setup of an FTP connection. */
   static create(name?: string): LegacyFtpSetup {
@@ -220,6 +244,7 @@ export class LegacyFtp extends LegacyBase<Client, LegacyFtpOptions> implements L
         await this._replace(client, temp, rel, canOverwrite);
       } catch (e) {
         if (client.closed) {
+          this._leave(this._absolute(temp));
           throw e;
         }
         await client.remove(this._absolute(temp), true).catch(() => undefined);
@@ -357,6 +382,13 @@ export class LegacyFtp extends LegacyBase<Client, LegacyFtpOptions> implements L
   }
 
   protected shut(native: Client): Promise<void> {
+    if (this._leftovers.size > 0) {
+      log.warn('Temporary files of failed uploads stay on the server', {
+        connection: this.name,
+        paths: [...this._leftovers],
+      });
+      this._leftovers.clear();
+    }
     native.close();
     return Promise.resolve();
   }
@@ -376,7 +408,13 @@ export class LegacyFtp extends LegacyBase<Client, LegacyFtpOptions> implements L
     if (this.isNetworkCode(code)) {
       return LegacyUnavailableError;
     }
-    return e instanceof Error && DROPPED.test(e.message) ? LegacyUnavailableError : undefined;
+    if (!(e instanceof Error)) {
+      return undefined;
+    }
+    if (e.message.startsWith(TIMEOUT)) {
+      return LegacyTimeoutError;
+    }
+    return DROPPED.test(e.message) ? LegacyUnavailableError : undefined;
   }
 
   /**
@@ -384,6 +422,19 @@ export class LegacyFtp extends LegacyBase<Client, LegacyFtpOptions> implements L
    * `connectTimeoutMs` limits the connect and the login.
    */
   private async _login(client: Client): Promise<void> {
+    try {
+      await this._access(client);
+    } catch (e) {
+      // A server that leaves the connect or the login without an answer cannot be reached.
+      if (e instanceof Error && e.message.startsWith(TIMEOUT)) {
+        throw LegacyUnavailableError.from(e, { connection: this.name, op: 'connect' });
+      }
+      throw e;
+    }
+  }
+
+  /** Connects the client, logs in and finds the absolute path of the root (`_login`). */
+  private async _access(client: Client): Promise<void> {
     const { host, port, user, password, security, root, connectTimeoutMs } = this.resolved();
     const mode = security ?? 'none';
     const access = client.access({
@@ -453,6 +504,50 @@ export class LegacyFtp extends LegacyBase<Client, LegacyFtpOptions> implements L
     }
     if (client.closed) {
       await this._login(client);
+      await this._sweep(client);
+    }
+  }
+
+  /** Keeps a temporary file to remove after the next login; the oldest goes beyond the limit. */
+  private _leave(absolute: string): void {
+    this._leftovers.add(absolute);
+    if (this._leftovers.size > MAX_LEFTOVERS) {
+      const [oldest] = this._leftovers;
+      if (oldest !== undefined) {
+        this._leftovers.delete(oldest);
+        log.warn('The temporary file of a failed upload stays on the server', {
+          connection: this.name,
+          path: oldest,
+        });
+      }
+    }
+  }
+
+  /**
+   * Removes the temporary files that failed uploads left, right after a login. One the server
+   * refuses (other than missing) is logged and given up; one that meets a lost connection again
+   * waits for the next login. Never fails the operation it runs before.
+   */
+  private async _sweep(client: Client): Promise<void> {
+    for (const absolute of [...this._leftovers]) {
+      if (client.closed) {
+        return;
+      }
+      try {
+        await client.remove(absolute);
+        this._leftovers.delete(absolute);
+      } catch (e) {
+        if (e instanceof FTPError) {
+          this._leftovers.delete(absolute);
+          if (e.code !== 550) {
+            log.warn('The temporary file of a failed upload could not be removed', {
+              connection: this.name,
+              path: absolute,
+              error: e,
+            });
+          }
+        }
+      }
     }
   }
 

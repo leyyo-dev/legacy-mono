@@ -54,7 +54,8 @@ LegacyFtp.create('bank')
 `.configure(...)` takes `host` (required), `port` (`21`; `990` with `security: 'implicit'`),
 `user` (`anonymous` when missing), `password`, `security` (`none`, `explicit` FTPS with
 `AUTH TLS`, or `implicit` FTPS), `root`, `connectTimeoutMs` and `timeoutMs` (how long the server
-may stay silent; basic-ftp's 30 s when missing). `.native(...)` takes basic-ftp's TLS options
+may stay silent; basic-ftp's 30 s when missing, `0` for no limit; it also bounds connecting while
+`connectTimeoutMs` is missing). `.native(...)` takes basic-ftp's TLS options
 (`secureOptions`: a CA, `rejectUnauthorized`, a client certificate; used only with FTPS) and its
 client options (`allowSeparateTransferHost`, `maxListingBytes`). The options win over it.
 
@@ -85,13 +86,20 @@ client options (`allowSeparateTransferHost`, `maxListingBytes`). The options win
 | `mkdir(path)`                         | creates a folder with its parents; nothing for an existing one, `LegacyConflictError` for a file in the way                                                                                                                                                                     |
 | `rmdir(path)`                         | removes an empty folder; nothing for a missing one, `LegacyConflictError` when it is not empty                                                                                                                                                                                  |
 
+When an upload fails because the control connection dropped, its temporary `.part` file cannot be
+removed then: the connection keeps its path and removes it right after the next login, before the
+operation that logged in again. A file the server refuses to remove is logged and given up; those
+still kept at `close()` are logged too (at most 100 are kept).
+
 ## Errors
 
 The FTP reply codes give the error class: 530 and 532 `LegacyAuthenticationError`; 550
 `LegacyNotFoundError` (the driver tells a conflict on `mkdir`, `rename`, `remove` and `rmdir` by
-looking); 421, a refused or dropped socket and a timeout `LegacyUnavailableError`, the only ones
-that mark the connection down; 425 and 426 (a data connection of one transfer failed, the control
-connection is up) `LegacyTimeoutError`; 452
+looking); 421, a refused or dropped socket and a timeout while connecting or logging in
+`LegacyUnavailableError`, the only ones that mark the connection down; 425 and 426 (a data
+connection of one transfer failed, the control connection is up), 450 and 451 (a command refused
+for now) and an idle timeout of a socket after the login (basic-ftp closes the client; the next
+operation connects again) `LegacyTimeoutError`; 452
 and 552 `LegacyQuotaError`; 501, 502, 504 and 553 `LegacyRequestError`; anything else (a TLS
 certificate the client does not trust, too) `LegacySystemError`.
 

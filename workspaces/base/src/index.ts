@@ -8,17 +8,15 @@ export {
   type LegacyOptions,
   type LegacySettings,
 } from './base.ts';
-export {
-  LegacyAuthenticationError,
-  LegacyConflictError,
-  LegacyNotFoundError,
-  LegacyQuotaError,
-  LegacyRequestError,
-  LegacySystemError,
-  LegacyTimeoutError,
-  LegacyUnavailableError,
-  type LegacyErrorClass,
-} from './errors.ts';
+export { LegacyAuthenticationError } from './legacy-authentication.error.ts';
+export { LegacyConflictError } from './legacy-conflict.error.ts';
+export { LegacyNotFoundError } from './legacy-not-found.error.ts';
+export { LegacyQuotaError } from './legacy-quota.error.ts';
+export { LegacyRequestError } from './legacy-request.error.ts';
+export { LegacySystemError } from './legacy-system.error.ts';
+export { LegacyTimeoutError } from './legacy-timeout.error.ts';
+export { LegacyUnavailableError } from './legacy-unavailable.error.ts';
+export type { LegacyErrorClass } from './base.ts';
 export type { LegacyFileBody, LegacyFileEntry, LegacyFiles, LegacyWriteOptions } from './files.ts';
 export { LegacyHost } from './host.ts';
 export type { LegacyHook } from './hooks.ts';

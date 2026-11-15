@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { Socket } from 'node:net';
-import { config, DeveloperError, envSource } from '@leyyo/core';
+import { createServer, type Socket } from 'node:net';
+import { config, DeveloperError, envSource, ServiceUnavailableError } from '@leyyo/core';
 import { testTool } from '@leyyo/core/testing';
 import {
   LegacyAuthenticationError,
@@ -69,8 +69,8 @@ describe('[1.1] LDAP without a server', () => {
       [new ldapts.InsufficientAccessError(), LegacyAuthenticationError],
       [new ldapts.NoSuchObjectError(), LegacyNotFoundError],
       [new ldapts.AlreadyExistsError(), LegacyConflictError],
-      [new ldapts.BusyError(), LegacyTimeoutError],
-      [new ldapts.UnavailableError(), LegacyTimeoutError],
+      [new ldapts.BusyError(), LegacyQuotaError],
+      [new ldapts.UnavailableError(), LegacyUnavailableError],
       [new ldapts.UnwillingToPerformError(), LegacySystemError],
       [new ldapts.SizeLimitExceededError(), LegacyQuotaError],
       [new ldapts.AdminLimitExceededError(), LegacyQuotaError],
@@ -163,7 +163,7 @@ describe('[1.1] LDAP without a server', () => {
     const db = LegacyLdap.create('per-operation').configure(offline).attach();
     const cases: [Error, unknown][] = [
       [new ldapts.TimeLimitExceededError(), LegacyTimeoutError],
-      [new ldapts.BusyError(), LegacyTimeoutError],
+      [new ldapts.BusyError(), LegacyQuotaError],
       [new ldapts.UnwillingToPerformError(), LegacySystemError],
       [new ldapts.InsufficientAccessError(), LegacyAuthenticationError],
       [new Error('ModifyRequest: Operation timed out'), LegacyTimeoutError],
@@ -172,6 +172,59 @@ describe('[1.1] LDAP without a server', () => {
       const mapped = db.mapError(error);
       expect(mapped, error.constructor.name).toBeInstanceOf(cls);
       expect(mapped, error.constructor.name).not.toBeInstanceOf(LegacyUnavailableError);
+    }
+  });
+
+  it('[1.1.9] a server that is unavailable (52) marks the connection down; a busy one (51) is a 429', () => {
+    const db = LegacyLdap.create('down').configure(offline).attach();
+    const down = db.mapError(new ldapts.UnavailableError());
+    expect(down).toBeInstanceOf(LegacyUnavailableError);
+    expect(down).toBeInstanceOf(ServiceUnavailableError);
+    const busy = db.mapError(new ldapts.BusyError());
+    expect(busy).toBeInstanceOf(LegacyQuotaError);
+    expect(busy.params['$status']).toBe(429);
+  });
+
+  it('[1.1.10] operations wait 30 seconds and connecting 10 by default; 0 turns a limit off', async () => {
+    const db = LegacyLdap.create('defaults').configure(offline).attach();
+    await db.connect();
+    const optionsOf = (ldap: LegacyLdap): Record<string, unknown> =>
+      (ldap.native as unknown as { clientOptions: Record<string, unknown> }).clientOptions;
+    expect(optionsOf(db)).toMatchObject({ timeout: 30_000, connectTimeout: 10_000 });
+    await db.close();
+    const off = LegacyLdap.create('no-limits')
+      .configure({ ...offline, timeoutMs: 0, connectTimeoutMs: 0 })
+      .attach();
+    await off.connect();
+    expect(optionsOf(off)).toMatchObject({ timeout: 0, connectTimeout: 0 });
+    await off.close();
+  });
+
+  it('[1.1.11] a bind to a server that never answers fails after the default timeout', async () => {
+    const sockets = new Set<Socket>();
+    const silent = createServer((socket) => sockets.add(socket));
+    await new Promise<void>((resolve) => silent.listen(0, '127.0.0.1', resolve));
+    const address = silent.address();
+    const port = typeof address === 'object' && address !== null ? address.port : 0;
+    const db = LegacyLdap.create('silent')
+      .configure({ url: `ldap://127.0.0.1:${String(port)}`, bindDn: 'cn=a', password: 'p' })
+      .attach();
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const pending = testTool.rejectionOf(db.connect());
+      await vi.waitFor(() => {
+        expect(sockets.size).toBe(1);
+      });
+      await vi.advanceTimersByTimeAsync(29_000);
+      expect(await Promise.race([pending, Promise.resolve('waiting')])).toBe('waiting');
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(await pending).toBeInstanceOf(LegacyTimeoutError);
+    } finally {
+      vi.useRealTimers();
+      for (const socket of sockets) {
+        socket.destroy();
+      }
+      await new Promise((resolve) => silent.close(resolve));
     }
   });
 });

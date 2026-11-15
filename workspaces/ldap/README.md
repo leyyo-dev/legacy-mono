@@ -54,7 +54,11 @@ LegacyLdap.create('ad')
 
 `.configure(...)` takes `url` (required, `ldap://` or `ldaps://`), `bindDn` and `password` (the
 service account; anonymous without them), `baseDn` (where searches start), `startTls` (upgrade an
-`ldap://` connection before the bind), `connectTimeoutMs` and `timeoutMs`. `.native(...)` takes
+`ldap://` connection before the bind), `connectTimeoutMs` (10 seconds when missing) and
+`timeoutMs` (30 seconds for one request, the bind included, when missing); `0` turns a limit off.
+ldapts would wait without a limit for both: these defaults only stop waiting forever on a silent
+server. A request over `timeoutMs` fails with `LegacyTimeoutError` and ldapts drops its socket; the
+next operation connects again. `.native(...)` takes
 ldapts' `ClientOptions` without `url`, `timeout`, `connectTimeout` and `autoRebind`: `tlsOptions`
 (a CA, `rejectUnauthorized`), which serve `ldaps://` and StartTLS alike, `strictDN`,
 `createConnection`.
@@ -86,11 +90,11 @@ const isValid = user !== undefined && (await ldap.authenticate(user.dn, password
 
 The errors of the server are mapped by their result code: 49 and the other credential and right
 codes to `LegacyAuthenticationError`, 32 to `LegacyNotFoundError`, 68 to `LegacyConflictError`,
-3 (time limit), 51 (busy) and 52 (unavailable) and a request over `timeoutMs` to
-`LegacyTimeoutError`, 53 (unwilling to perform) to `LegacySystemError`, 4 and 11 to
-`LegacyQuotaError`, 87, 34, 21 and the other request codes to `LegacyRequestError`; only a lost or
-refused connection is `LegacyUnavailableError`, so an answer to one operation never takes the
-connection down.
+3 (time limit) and a request over `timeoutMs` to `LegacyTimeoutError`, 53 (unwilling to perform)
+to `LegacySystemError`, 4, 11 and 51 (busy, a 429) to `LegacyQuotaError`, 87, 34, 21 and the other
+request codes to `LegacyRequestError`; a lost or refused connection and 52 (unavailable: the
+server is shutting down or a subsystem it needs is offline) are `LegacyUnavailableError`, which
+marks the connection down. Any other answer to one operation never takes the connection down.
 
 <!-- lists:start -->
 

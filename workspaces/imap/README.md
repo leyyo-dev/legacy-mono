@@ -55,7 +55,11 @@ LegacyImap.create('billing')
 `.configure(...)` takes `host` and `user` (required), `port` (`993` with `secure`, `143` without
 it), `secure` (TLS from the start, the default; with `false` the connection must upgrade with
 STARTTLS before it logs in), `password` or `accessToken` (OAuth2, XOAUTH2; it wins over the
-password), `connectTimeoutMs` and `timeoutMs` (how long the server may stay silent).
+password), `connectTimeoutMs` (90 seconds, imapflow's, when missing), `timeoutMs` (how long the
+server may stay silent; 5 minutes, imapflow's, when missing), `lockTimeoutMs` (how long an
+operation waits for the mailbox lock another one holds; 30 seconds when missing, then
+`LegacyTimeoutError`, the connection stays) and `downloadIdleTimeoutMs` (how long a stream of
+`download` may go unread; 60 seconds when missing). `0` turns a limit off.
 `.native(...)` takes imapflow's options without `host`, `port`, `secure`, `auth`,
 `connectionTimeout` and `socketTimeout`: `tls`, `doSTARTTLS` (`false` allows a cleartext login on
 a local test server), `servername`, `proxy`, IDLE, the limits of a response, and a `logger`
@@ -75,14 +79,17 @@ a local test server), `servername`, `proxy`, IDLE, the limits of a response, and
 | `append(mailbox, raw, flags?)`           | adds a raw message; gives its UID when the server tells it                    |
 
 Every operation on a mailbox holds imapflow's lock of the connection, so they run one after the
-other. `download` keeps the lock until its stream ends, fails or is destroyed: always read the
-stream to its end or destroy it.
+other. `download` keeps the lock until imapflow has handed over the whole message or its stream
+ends, fails or is destroyed: always read the stream to its end or destroy it. A stream left
+unread for `downloadIdleTimeoutMs` is destroyed with `LegacyTimeoutError`, which frees the
+mailbox for the next operation.
 
 Errors: a failed login is `LegacyAuthenticationError`, a missing mailbox (`NONEXISTENT`,
 `TRYCREATE`), message or part `LegacyNotFoundError`, `OVERQUOTA` and `LIMIT`
 `LegacyQuotaError`, `ALREADYEXISTS` and `INUSE` `LegacyConflictError`, a `BAD` answer or a
-request imapflow refuses `LegacyRequestError`, an `UNAVAILABLE` answer to a command and
-imapflow's throttling (`ETHROTTLE`) `LegacyTimeoutError` (the connection stays up), a lost,
+request imapflow refuses `LegacyRequestError`, an `UNAVAILABLE` answer to a command
+`LegacyTimeoutError` and imapflow's throttling (`ETHROTTLE`) `LegacyQuotaError` (429; the
+connection stays up in both cases), a lost,
 refused or slow connection `LegacyUnavailableError`. A reconnect that ends after `close()` is
 closed at once and never kept.
 
@@ -90,16 +97,18 @@ closed at once and never kept.
 
 ## Environment variables
 
-| Key                              | Type                 | Default    | Secret | Aliases |
-| -------------------------------- | -------------------- | ---------- | ------ | ------- |
-| `LEGACY_IMAP_HOST`               | text                 | (required) |        |         |
-| `LEGACY_IMAP_PORT`               | integer \| undefined | (optional) |        |         |
-| `LEGACY_IMAP_SECURE`             | boolean \| undefined | (optional) |        |         |
-| `LEGACY_IMAP_USER`               | text                 | (required) |        |         |
-| `LEGACY_IMAP_PASSWORD`           | text \| undefined    | (optional) | secret |         |
-| `LEGACY_IMAP_ACCESS_TOKEN`       | text \| undefined    | (optional) | secret |         |
-| `LEGACY_IMAP_CONNECT_TIMEOUT_MS` | integer \| undefined | (optional) |        |         |
-| `LEGACY_IMAP_TIMEOUT_MS`         | integer \| undefined | (optional) |        |         |
+| Key                                    | Type                 | Default    | Secret | Aliases |
+| -------------------------------------- | -------------------- | ---------- | ------ | ------- |
+| `LEGACY_IMAP_HOST`                     | text                 | (required) |        |         |
+| `LEGACY_IMAP_PORT`                     | integer \| undefined | (optional) |        |         |
+| `LEGACY_IMAP_SECURE`                   | boolean \| undefined | (optional) |        |         |
+| `LEGACY_IMAP_USER`                     | text                 | (required) |        |         |
+| `LEGACY_IMAP_PASSWORD`                 | text \| undefined    | (optional) | secret |         |
+| `LEGACY_IMAP_ACCESS_TOKEN`             | text \| undefined    | (optional) | secret |         |
+| `LEGACY_IMAP_CONNECT_TIMEOUT_MS`       | integer \| undefined | (optional) |        |         |
+| `LEGACY_IMAP_TIMEOUT_MS`               | integer \| undefined | (optional) |        |         |
+| `LEGACY_IMAP_LOCK_TIMEOUT_MS`          | integer \| undefined | (optional) |        |         |
+| `LEGACY_IMAP_DOWNLOAD_IDLE_TIMEOUT_MS` | integer \| undefined | (optional) |        |         |
 
 Read only when an instance is configured with the config of the driver (on demand); an instance
 named other than `main` reads the same keys with its name after the prefix

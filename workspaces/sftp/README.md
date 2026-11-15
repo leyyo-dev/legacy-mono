@@ -55,7 +55,9 @@ LegacySftp.create('inbox') // LEGACY_SFTP_INBOX_* with the config, or the option
 
 `.configure(...)` takes the options of `@leyyo/legacy-ssh` (`host`, `port`, `user`, `password`,
 `privateKey`, `passphrase`, `hostFingerprint` (required, as for SSH), `isHostKeyUnchecked`,
-`connectTimeoutMs`, `timeoutMs`) and `root`: the
+`connectTimeoutMs`, `timeoutMs`, `keepaliveIntervalMs`, `keepaliveCountMax`, with the defaults of
+SSH: 20 seconds to connect, 5 minutes for one operation, a keepalive every 15 seconds and 3
+unanswered ones drop the connection; `0` turns a limit off) and `root`: the
 folder on the server every path is relative to, absolute or relative to the login folder (the login
 folder when missing). The driver never creates it; it is checked when the connection opens, and a
 missing root or one that is no folder stops the start (`DeveloperError`
@@ -94,11 +96,15 @@ without it gets the old file removed before the rename. With `canOverwrite: fals
 is refused with `LegacyConflictError`: it is checked first, and the plain SFTP rename never replaces
 a file on OpenSSH, so a file written in between is refused too. The folder must exist (`mkdir`).
 
-`timeoutMs` of the connection limits every call, the whole upload of `write` included: a write
-that times out (`LegacyTimeoutError`; the connection stays up) stops its transfer and removes its
-temporary file, so it never renames into place
-later, over the file of a newer write. `ping()` (the health check) reads the attributes of the
-root.
+`timeoutMs` of the connection (5 minutes by default) limits every call, the whole upload of
+`write` and the health check included: a write that times out (`LegacyTimeoutError`; the
+connection stays up) stops its transfer and removes its temporary file, so it never renames into
+place later, over the file of a newer write. A call on a channel that closes (the connection
+dropped) fails at once with `LegacyUnavailableError`. When the temporary file of a failed write
+cannot be removed then (the channel is gone, or the server does not answer within `timeoutMs`),
+the connection keeps its path and removes it once it has connected again; one the server refuses
+to remove is logged, and those still kept at `close()` are logged too (at most 100 are kept).
+`ping()` (the health check) reads the attributes of the root.
 
 Errors: SFTP's `NO_SUCH_FILE` is `LegacyNotFoundError`, `PERMISSION_DENIED`
 `LegacyAuthenticationError`, a lost connection `LegacyUnavailableError`, `OP_UNSUPPORTED`
@@ -123,6 +129,8 @@ those of `@leyyo/legacy-ssh`.
 | `LEGACY_SFTP_ROOT`                  | text \| undefined    | (optional) |        |         |
 | `LEGACY_SFTP_CONNECT_TIMEOUT_MS`    | integer \| undefined | (optional) |        |         |
 | `LEGACY_SFTP_TIMEOUT_MS`            | integer \| undefined | (optional) |        |         |
+| `LEGACY_SFTP_KEEPALIVE_INTERVAL_MS` | integer \| undefined | (optional) |        |         |
+| `LEGACY_SFTP_KEEPALIVE_COUNT_MAX`   | integer \| undefined | (optional) |        |         |
 
 Read only when an instance is configured with the config of the driver (on demand); an instance
 named other than `main` reads the same keys with its name after the prefix (`LEGACY_SFTP_INBOX_HOST`). ssh2 reads

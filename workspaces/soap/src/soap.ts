@@ -5,6 +5,7 @@ import {
   LegacyAuthenticationError,
   LegacyBase,
   LegacyNotFoundError,
+  LegacyQuotaError,
   LegacyRequestError,
   LegacySetup,
   LegacySystemError,
@@ -112,11 +113,17 @@ const STATUSES: Readonly<Record<number, LegacyErrorClass>> = {
   403: LegacyAuthenticationError,
   404: LegacyNotFoundError,
   408: LegacyTimeoutError,
-  429: LegacyTimeoutError,
+  429: LegacyQuotaError, // throttled: a 429, never a timeout (2026-11-15)
   502: LegacyUnavailableError,
   503: LegacyUnavailableError,
   504: LegacyTimeoutError,
 };
+
+/**
+ * How long a request may take when the options give no `timeoutMs`: 60 seconds. It covers the
+ * calls, and the WSDL download and the health check unless `connectTimeoutMs` is given.
+ */
+const TIMEOUT_MS = 60 * 1000;
 
 /** The code axios gives a call that ran over its `timeout`: that call fails, the service stays up. */
 const CALL_TIMEOUT = 'ECONNABORTED';
@@ -276,7 +283,8 @@ export class LegacySoap extends LegacyBase<Client, LegacySoapOptions, LegacySoap
       headers: { ...options.headers, ...basic },
       wsdlUrl,
       httpsAgent: ownAgent ?? givenAgent,
-      timeoutMs,
+      // axios waits without a limit when it is missing; 0 keeps that.
+      timeoutMs: timeoutMs ?? TIMEOUT_MS,
       downloadError: (status) => {
         const cls = STATUSES[status] ?? LegacySystemError;
         return new cls({ connection: this.name, op: 'connect', status });

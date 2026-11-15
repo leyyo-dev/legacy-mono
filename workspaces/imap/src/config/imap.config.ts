@@ -25,6 +25,18 @@ export interface LegacyImapOptions extends LegacyOptions {
   readonly password?: string | undefined;
   /** An OAuth2 access token (XOAUTH2) instead of the password; it wins over `password`. */
   readonly accessToken?: string | undefined;
+  /**
+   * How long an operation waits for the mailbox lock of the connection, which another operation
+   * holds (imapflow runs one mailbox at a time); 30 seconds when missing, `0` for no limit. The
+   * operation fails with `LegacyTimeoutError` and the connection stays up.
+   */
+  readonly lockTimeoutMs?: number | undefined;
+  /**
+   * How long a stream of `download` may go unread (no data taken by its reader) before it is
+   * destroyed with `LegacyTimeoutError` and the mailbox lock it holds is released; 60 seconds when
+   * missing, `0` for no limit.
+   */
+  readonly downloadIdleTimeoutMs?: number | undefined;
 }
 
 /**
@@ -46,11 +58,15 @@ export class LegacyImapConfig implements LegacyImapOptions {
   @Field('text | undefined') @Secret() @Sealed() password: string | undefined;
   /** `LEGACY_IMAP_ACCESS_TOKEN`: an OAuth2 access token instead of the password. */
   @Field('text | undefined') @Secret() @Sealed() accessToken: string | undefined;
-  /** `LEGACY_IMAP_CONNECT_TIMEOUT_MS`: how long connecting may take; 90 seconds when missing. */
+  /** `LEGACY_IMAP_CONNECT_TIMEOUT_MS`: how long connecting may take; 90 seconds (imapflow's) when missing. */
   @Field('integer | undefined') connectTimeoutMs: number | undefined;
   /**
    * `LEGACY_IMAP_TIMEOUT_MS`: how long the server may stay silent before the connection is given
-   * up; 5 minutes when missing.
+   * up; 5 minutes (imapflow's) when missing.
    */
   @Field('integer | undefined') timeoutMs: number | undefined;
+  /** `LEGACY_IMAP_LOCK_TIMEOUT_MS`: how long the mailbox lock is waited for; 30 s when missing, `0` for no limit. */
+  @Field('integer | undefined') lockTimeoutMs: number | undefined;
+  /** `LEGACY_IMAP_DOWNLOAD_IDLE_TIMEOUT_MS`: how long a download may go unread; 60 s when missing, `0` for no limit. */
+  @Field('integer | undefined') downloadIdleTimeoutMs: number | undefined;
 }

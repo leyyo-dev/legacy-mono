@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/legacy-sftp",
-  "version": "0.1.13",
+  "version": "0.1.14",
   "description": "The SFTP driver of the Leyyo legacy base, on ssh2: the files of a remote folder over SSH, with atomic writes",
   "keywords": [
     "leyyo",

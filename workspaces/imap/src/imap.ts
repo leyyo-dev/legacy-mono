@@ -1,4 +1,4 @@
-import { finished, type Readable } from 'node:stream';
+import { finished, pipeline, Transform, type Readable } from 'node:stream';
 import { DeveloperError, logger, type HookSet } from '@leyyo/core';
 import {
   LegacyAuthenticationError,
@@ -77,7 +77,6 @@ const NET_CODES: ReadonlySet<string> = new Set([
   'GREETING_TIMEOUT',
   'UPGRADE_TIMEOUT',
   'ETIMEOUT',
-  'LockTimeout',
   'ProxyError',
   'EPROXY',
   'ECONNREFUSED',
@@ -90,6 +89,12 @@ const NET_CODES: ReadonlySet<string> = new Set([
   'EAI_AGAIN',
   'EPIPE',
 ]);
+
+/** How long an operation waits for the mailbox lock when the options give no `lockTimeoutMs`. */
+const LOCK_TIMEOUT_MS = 30 * 1000;
+
+/** How long a download may go unread when the options give no `downloadIdleTimeoutMs`. */
+const DOWNLOAD_IDLE_TIMEOUT_MS = 60 * 1000;
 
 /** imapflow's codes of a request it refuses before it reaches the server. */
 const REQUEST_CODES: ReadonlySet<string> = new Set([
@@ -232,14 +237,16 @@ export class LegacyImap extends LegacyBase<ImapFlow, LegacyImapOptions> {
   /**
    * The message `uid` of `mailbox` as a stream: the raw message, or one part of it (`'2'`,
    * `'1.2'`) decoded from its transfer encoding. The mailbox stays locked until the stream ends,
-   * fails or is destroyed, so always read it to its end or destroy it.
+   * fails or is destroyed, so always read it to its end or destroy it. A stream left unread longer
+   * than `downloadIdleTimeoutMs` (60 seconds by default) is destroyed with `LegacyTimeoutError`,
+   * which releases the mailbox.
    * @throws {LegacyNotFoundError} when the mailbox, the message or the part does not exist, and
    * the other error classes, mapped from the library's error.
    */
   download(mailbox: string, uid: number, part?: string): Promise<Readable> {
     return this.run('download', async () => {
       const flow = await this._usable();
-      const lock = await flow.getMailboxLock(mailbox, { readOnly: true });
+      const lock = await this._lock(flow, mailbox, true);
       let content: Readable | undefined;
       try {
         content = (await flow.download(String(uid), part, { uid: true })).content;
@@ -251,10 +258,9 @@ export class LegacyImap extends LegacyBase<ImapFlow, LegacyImapOptions> {
         lock.release();
         throw new LegacyNotFoundError({ connection: this.name, op: 'download' });
       }
-      finished(content, () => {
+      return this._guarded(content, () => {
         lock.release();
       });
-      return content;
     });
   }
 
@@ -407,11 +413,17 @@ export class LegacyImap extends LegacyBase<ImapFlow, LegacyImapOptions> {
     if (NET_CODES.has(code) || code.startsWith('ERR_TLS_') || error.tlsFailed === true) {
       return LegacyUnavailableError;
     }
+    // The server throttled the client: a 429 (2026-11-15); the connection stays up.
     if (code === 'ETHROTTLE') {
-      return LegacyTimeoutError;
+      return LegacyQuotaError;
     }
     if (code === 'NotFound') {
       return LegacyNotFoundError;
+    }
+    // Another operation held the mailbox longer than lockTimeoutMs: this one fails, the
+    // connection is up.
+    if (code === 'LockTimeout') {
+      return LegacyTimeoutError;
     }
     if (REQUEST_CODES.has(code) || error.responseStatus === 'BAD') {
       return LegacyRequestError;
@@ -477,12 +489,67 @@ export class LegacyImap extends LegacyBase<ImapFlow, LegacyImapOptions> {
     isReadOnly: boolean,
     work: () => Promise<T>,
   ): Promise<T> {
-    const lock = await flow.getMailboxLock(mailbox, isReadOnly ? { readOnly: true } : {});
+    const lock = await this._lock(flow, mailbox, isReadOnly);
     try {
       return await work();
     } finally {
       lock.release();
     }
+  }
+
+  /**
+   * imapflow's lock of a mailbox, waited for no longer than `lockTimeoutMs` (30 seconds by
+   * default, none for `0`); then imapflow fails with `LockTimeout`, a `LegacyTimeoutError`.
+   */
+  private _lock(
+    flow: ImapFlow,
+    mailbox: string,
+    isReadOnly: boolean,
+  ): ReturnType<ImapFlow['getMailboxLock']> {
+    const lockTimeoutMs = this.resolved().lockTimeoutMs ?? LOCK_TIMEOUT_MS;
+    return flow.getMailboxLock(mailbox, {
+      ...(isReadOnly ? { readOnly: true } : {}),
+      ...(lockTimeoutMs > 0 ? { acquireTimeout: lockTimeoutMs } : {}),
+    });
+  }
+
+  /**
+   * The stream of a download as the caller gets it: `release` runs once, when imapflow's stream is
+   * done (read to its end, failed or destroyed) or the caller's is; a stream nobody reads for
+   * `downloadIdleTimeoutMs` is destroyed with `LegacyTimeoutError`.
+   */
+  private _guarded(content: Readable, release: () => void): Readable {
+    let isReleased = false;
+    const done = (): void => {
+      if (!isReleased) {
+        isReleased = true;
+        release();
+      }
+    };
+    const idleTimeoutMs = this.resolved().downloadIdleTimeoutMs ?? DOWNLOAD_IDLE_TIMEOUT_MS;
+    let timer: NodeJS.Timeout | undefined;
+    // Data passes through it only as fast as the reader takes it, so a stream nobody reads
+    // stands still once its buffers are full.
+    const out = new Transform({
+      transform(chunk: Buffer, _encoding, callback): void {
+        timer?.refresh();
+        callback(null, chunk);
+      },
+    });
+    if (idleTimeoutMs > 0) {
+      timer = setTimeout(() => {
+        out.destroy(
+          new LegacyTimeoutError({ connection: this.name, op: 'download', idleTimeoutMs }),
+        );
+      }, idleTimeoutMs);
+    }
+    finished(content, done);
+    // The pipeline destroys the other side when one fails or is destroyed.
+    pipeline(content, out, () => {
+      clearTimeout(timer);
+      done();
+    });
+    return out;
   }
 
   /**

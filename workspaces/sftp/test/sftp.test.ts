@@ -307,6 +307,71 @@ describe('[3] fake SFTP server', () => {
       expect(await sftp.exists('stalled.txt')).toBe(false);
       await sftp.close();
     });
+
+    it('[3.2.8] a temporary file left by a dropped connection is removed after the next connect', async () => {
+      const sftp = LegacySftp.create('left').configure(optionsOf('files')).attach();
+      await sftp.connect();
+      const temps = async (): Promise<string[]> =>
+        (await readdir(join(server.folder, 'files'))).filter((i) => i.startsWith('.left.txt.'));
+      const body = new Readable({ read: () => undefined });
+      body.push('partial');
+      const pending = testTool.rejectionOf(sftp.write('left.txt', body));
+      await vi.waitFor(async () => {
+        expect(await temps()).toHaveLength(1);
+      });
+      server.drop();
+      await testTool.settle(100);
+      // The body fails once the channel is gone: the write cannot remove its temporary file now.
+      body.destroy(new Error('source failed'));
+      expect(await pending).toBeInstanceOf(Error);
+      expect(await temps()).toHaveLength(1);
+      // The next operation connects again and removes it.
+      await vi.waitFor(async () => {
+        expect(await sftp.exists('left.txt')).toBe(false);
+      });
+      await vi.waitFor(async () => {
+        expect(await temps()).toEqual([]);
+      });
+      await sftp.close();
+    });
+
+    it('[3.2.9] a write on a server that went silent times out; its temporary file goes after the reconnect', async () => {
+      const dead = await startFakeSshServer();
+      await mkdir(join(dead.folder, 'files'));
+      const sftp = LegacySftp.create('silent-cleanup')
+        .configure({
+          ...optionsOf('files'),
+          port: dead.port,
+          hostFingerprint: dead.fingerprint,
+          timeoutMs: 300,
+          keepaliveIntervalMs: 100,
+          keepaliveCountMax: 2,
+        })
+        .attach();
+      try {
+        await sftp.connect();
+        const body = new Readable({ read: () => undefined });
+        body.push('partial');
+        const pending = testTool.rejectionOf(sftp.write('silent.txt', body));
+        await vi.waitFor(async () => {
+          expect(await readdir(join(dead.folder, 'files'))).toHaveLength(1);
+        });
+        dead.freeze();
+        expect(await pending).toBeInstanceOf(LegacyTimeoutError);
+        // Keepalive drops the silent connection; the next operation connects again (to a socket
+        // of its own, which answers) and removes the temporary file.
+        await vi.waitFor(
+          async () => {
+            expect(await sftp.exists('silent.txt')).toBe(false);
+            expect(await readdir(join(dead.folder, 'files'))).toEqual([]);
+          },
+          { timeout: 4_000, interval: 100 },
+        );
+      } finally {
+        await sftp.close();
+        await dead.stop();
+      }
+    });
   });
 });
 
