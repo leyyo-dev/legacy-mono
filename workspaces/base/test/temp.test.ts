@@ -4,7 +4,10 @@ import path from 'node:path';
 import { describe, test } from 'vitest';
 import { strict as assert } from 'node:assert';
 import { testMatch } from '@leyyo/core/testing';
-import { testTemp } from '../../../vitest.temp.ts';
+import { testKit } from '@leyyo/test';
+
+/** The temp folders of this repository's tests (`vitestKit.useTempRoot` in `vitest.setup.ts`). */
+const testTemp = testKit.tempRoot('legacy-mono');
 
 describe('[9.1] test temp folders', () => {
   test('[9.1.1] each test file runs in a temp folder of its own, named after this repository', () => {
