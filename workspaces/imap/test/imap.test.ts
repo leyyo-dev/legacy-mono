@@ -272,6 +272,69 @@ describe('[1.1] IMAP without a server', () => {
     assert.ok(mapped instanceof LegacyTimeoutError);
     assert.ok(!(mapped instanceof LegacyUnavailableError));
   });
+
+  test('[1.1.10] a refused command fails with its own logged error, never with the error of a concurrent operation', async () => {
+    const { db } = await fakeOpen('watched');
+    const proto = imapflow.ImapFlow.prototype;
+    const { logger: log } = (
+      db.native as unknown as { options: { logger: { warn(e: unknown): void } } }
+    ).options;
+    /** An error as imapflow makes it for a command the server answered with NO. */
+    const refusal = (command: string, serverResponseCode: string): Error =>
+      Object.assign(new Error('Command failed'), {
+        responseStatus: 'NO',
+        serverResponseCode,
+        executedCommand: command,
+      });
+    let release: (() => void) | undefined;
+    vi.spyOn(proto, 'messageFlagsAdd').mockImplementation(
+      () =>
+        new Promise<boolean>((resolve) => {
+          release = () => {
+            log.warn({ err: refusal('A7A7 UID STORE 1 +FLAGS (\\Seen)', 'CANNOT') });
+            resolve(false);
+          };
+        }),
+    );
+    vi.spyOn(proto, 'append').mockImplementation(() => {
+      log.warn({ err: refusal('A8A8 APPEND INBOX {120}', 'OVERQUOTA') });
+      return Promise.resolve(false);
+    });
+    const seen = testTool.rejectionOf(db.markSeen('INBOX', [1]));
+    await vi.waitFor(() => {
+      assert.equal(typeof release, 'function');
+    });
+    // An APPEND fails while the STORE runs; its error is not the STORE's.
+    assert.equal(await db.append('INBOX', 'x'), undefined);
+    release?.();
+    const failed = await seen;
+    assert.ok(failed instanceof LegacyRequestError);
+    assert.ok(!(failed instanceof LegacyQuotaError));
+    // Only the other operation's error was logged: a system error, not that one.
+    vi.spyOn(proto, 'messageFlagsRemove').mockImplementation(() => {
+      log.warn({ err: refusal('A9A9 APPEND INBOX {120}', 'OVERQUOTA') });
+      return Promise.resolve(false);
+    });
+    const unseen = await testTool.rejectionOf(db.markUnseen('INBOX', [1]));
+    assert.ok(unseen instanceof LegacySystemError);
+    // An error of the connection itself (no command) belongs to every operation.
+    vi.spyOn(proto, 'messageDelete').mockImplementation(() => {
+      log.warn({
+        err: Object.assign(new Error('Connection not available'), { code: 'NoConnection' }),
+      });
+      return Promise.resolve(false);
+    });
+    vi.spyOn(proto, 'messageMove').mockImplementation(() => {
+      log.warn({ err: refusal('A10A10 UID MOVE 1 Archive', 'TRYCREATE') });
+      return Promise.resolve(false);
+    });
+    assert.ok(
+      (await testTool.rejectionOf(db.delete('INBOX', [1]))) instanceof LegacyUnavailableError,
+    );
+    assert.ok(
+      (await testTool.rejectionOf(db.move('INBOX', [1], 'Archive'))) instanceof LegacyNotFoundError,
+    );
+  });
 });
 
 describe.skipIf(host === undefined)('[2.1] IMAP server', () => {

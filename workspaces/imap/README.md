@@ -91,7 +91,10 @@ request imapflow refuses `LegacyRequestError`, an `UNAVAILABLE` answer to a comm
 `LegacyTimeoutError` and imapflow's throttling (`ETHROTTLE`) `LegacyQuotaError` (429; the
 connection stays up in both cases), a lost,
 refused or slow connection `LegacyUnavailableError`. A reconnect that ends after `close()` is
-closed at once and never kept.
+closed at once and never kept. imapflow reports a refused STORE, MOVE or EXPUNGE only in its log;
+each of `markSeen`, `markUnseen`, `move` and `delete` takes the error logged for its own command
+(or the connection's), never one of an operation running next to it (`append`, `mailboxes`), and
+fails with `LegacySystemError` when none was logged.
 
 <!-- lists:start -->
 

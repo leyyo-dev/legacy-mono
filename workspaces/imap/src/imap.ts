@@ -132,6 +132,13 @@ const RESPONSE_CODES: Readonly<Record<string, LegacyErrorClass>> = {
   BADCHARSET: LegacyRequestError,
 };
 
+/**
+ * The commands whose failure imapflow reports only in its log, as its `executedCommand` names them
+ * (`A7 UID STORE 1:2 +FLAGS (\\Seen)`, after the tag); a move without MOVE runs COPY, STORE and
+ * EXPUNGE.
+ */
+const WATCHED_COMMAND = /^\S*\s+(?:UID\s+)?(?:STORE|MOVE|COPY|EXPUNGE)\b/i;
+
 /** The fields imapflow sets on its errors, as far as the mapping reads them. */
 interface FlowError {
   readonly code?: unknown;
@@ -158,8 +165,12 @@ export class LegacyImap extends LegacyBase<ImapFlow, LegacyImapOptions> {
   private _reconnecting: Promise<ImapFlow> | undefined;
   /** How many times `close` ran: a connect that a close overtook is closed when it ends. */
   private _closes = 0;
-  /** The last error imapflow logged; it reports the failure of some commands only there. */
-  private _failure: Error | undefined;
+  /**
+   * The operations that wait for the error of their command, which imapflow reports only in its
+   * log for STORE, MOVE and EXPUNGE: each keeps its own, so concurrent operations never take each
+   * other's.
+   */
+  private readonly _watchers = new Set<(err: Error) => void>();
 
   /** The setup of an IMAP connection. */
   static create(name?: string): LegacyImapSetup {
@@ -302,14 +313,12 @@ export class LegacyImap extends LegacyBase<ImapFlow, LegacyImapOptions> {
         return new Map<number, number>();
       }
       const flow = await this._usable();
-      return this._locked(flow, mailbox, false, async () => {
-        this._failure = undefined;
-        const moved = await flow.messageMove([...uids], target, { uid: true });
-        if (moved === false) {
-          throw this._refused('move');
-        }
-        return moved.uidMap ?? new Map<number, number>();
-      });
+      return this._locked(flow, mailbox, false, () =>
+        this._watched('move', async () => {
+          const moved = await flow.messageMove([...uids], target, { uid: true });
+          return moved === false ? undefined : (moved.uidMap ?? new Map<number, number>());
+        }),
+      );
     });
   }
 
@@ -324,12 +333,11 @@ export class LegacyImap extends LegacyBase<ImapFlow, LegacyImapOptions> {
         return;
       }
       const flow = await this._usable();
-      await this._locked(flow, mailbox, false, async () => {
-        this._failure = undefined;
-        if (!(await flow.messageDelete([...uids], { uid: true }))) {
-          throw this._refused('delete');
-        }
-      });
+      await this._locked(flow, mailbox, false, () =>
+        this._watched('delete', async () =>
+          (await flow.messageDelete([...uids], { uid: true })) ? true : undefined,
+        ),
+      );
     });
   }
 
@@ -448,29 +456,49 @@ export class LegacyImap extends LegacyBase<ImapFlow, LegacyImapOptions> {
         return;
       }
       const flow = await this._usable();
-      await this._locked(flow, mailbox, false, async () => {
-        this._failure = undefined;
-        const isDone = isSeen
-          ? await flow.messageFlagsAdd([...uids], ['\\Seen'], { uid: true })
-          : await flow.messageFlagsRemove([...uids], ['\\Seen'], { uid: true });
-        if (!isDone) {
-          throw this._refused(op);
-        }
-      });
+      await this._locked(flow, mailbox, false, () =>
+        this._watched(op, async () => {
+          const isDone = isSeen
+            ? await flow.messageFlagsAdd([...uids], ['\\Seen'], { uid: true })
+            : await flow.messageFlagsRemove([...uids], ['\\Seen'], { uid: true });
+          return isDone ? true : undefined;
+        }),
+      );
     });
   }
 
   /**
-   * The error of a command imapflow answered with `false`: the one it logged (with the server's
-   * response code), or a system error without it.
+   * Runs a command that imapflow answers with `false` when it fails (`work` gives `undefined`
+   * then) and throws the error of that command: the one imapflow logged while it ran (with the
+   * server's response code), or a system error without it. Only an error of a STORE, MOVE, COPY
+   * or EXPUNGE, or one without a command (the connection's), is taken: the lock of the mailbox
+   * keeps the other locked operations out, and the commands that run without it (APPEND, LIST,
+   * NOOP) are told apart by their name.
    */
-  private _refused(op: string): Error {
-    return this._failure ?? new LegacySystemError({ connection: this.name, op });
+  private async _watched<T>(op: string, work: () => Promise<T | undefined>): Promise<T> {
+    let failure: Error | undefined;
+    const watcher = (err: Error): void => {
+      const command = (err as { executedCommand?: unknown }).executedCommand;
+      if (typeof command !== 'string' || WATCHED_COMMAND.test(command)) {
+        failure = err;
+      }
+    };
+    this._watchers.add(watcher);
+    try {
+      const done = await work();
+      if (done === undefined) {
+        throw failure ?? new LegacySystemError({ connection: this.name, op });
+      }
+      return done;
+    } finally {
+      this._watchers.delete(watcher);
+    }
   }
 
   /**
-   * The logger of imapflow: keeps the error of a failed command, which imapflow reports only in
-   * its log for MOVE, STORE and EXPUNGE, and passes everything on to the logger of `.native(...)`.
+   * The logger of imapflow: hands the error of a failed command, which imapflow reports only in
+   * its log for MOVE, STORE and EXPUNGE, to the operations that wait for it (`_watched`), and
+   * passes everything on to the logger of `.native(...)`.
    */
   private _logger(next: Logger | undefined): Logger {
     return {
@@ -479,7 +507,9 @@ export class LegacyImap extends LegacyBase<ImapFlow, LegacyImapOptions> {
       warn: (entry: unknown) => {
         const err = (entry as { err?: unknown } | undefined)?.err;
         if (err instanceof Error) {
-          this._failure = err;
+          for (const watcher of this._watchers) {
+            watcher(err);
+          }
         }
         next?.warn(entry);
       },
