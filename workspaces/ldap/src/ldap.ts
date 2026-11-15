@@ -93,7 +93,10 @@ export type LegacyLdapEntry = Entry;
 /** The URL of an LDAP server. */
 const URL_PATTERN = /^ldaps?:\/\/[^/]+\/?$/i;
 
-/** The LDAP result codes, by the error class of the package (RFC 4511, appendix A). */
+/**
+ * The LDAP result codes, by the error class of the package (RFC 4511, appendix A).
+ * @see RFC 4511 appendix A
+ */
 const RESULT_CODES: Readonly<Record<number, LegacyErrorClass>> = {
   2: LegacyRequestError, // protocolError
   3: LegacyTimeoutError, // timeLimitExceeded

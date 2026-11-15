@@ -108,7 +108,11 @@ const REQUEST_CODES: ReadonlySet<string> = new Set([
   'NoMailboxSelected',
 ]);
 
-/** The response codes of a server (RFC 5530 and RFC 9051), by the error class of the package. */
+/**
+ * The response codes of a server (RFC 5530 and RFC 9051), by the error class of the package.
+ * @see RFC 5530
+ * @see RFC 9051
+ */
 const RESPONSE_CODES: Readonly<Record<string, LegacyErrorClass>> = {
   AUTHENTICATIONFAILED: LegacyAuthenticationError,
   AUTHORIZATIONFAILED: LegacyAuthenticationError,
@@ -334,6 +338,7 @@ export class LegacyImap extends LegacyBase<ImapFlow, LegacyImapOptions> {
    * its UID when the server tells it; `undefined` otherwise.
    * @throws {LegacyNotFoundError} when the mailbox does not exist, {LegacyQuotaError} when the
    * account is full, and the other error classes, mapped from the library's error.
+   * @see RFC 5322
    */
   append(
     mailbox: string,
