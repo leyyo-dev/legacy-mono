@@ -120,12 +120,14 @@ stream or a callback of the caller) never changes the state. Its health check sh
 
 ## Health and metrics
 
-When the application has imported `@leyyo/app-infra`, `LegacyHost` gives every connection a
-non-critical health check, `legacy-<name>` (`ping()`), and `legacyMetrics` measures every
-operation: `legacy_operations_total{connection, op, result}` and
+`LegacyHost` gives every connection a non-critical health check, `legacy-<name>` (`ping()`), in
+`healthChecks` of `@leyyo/core`, and `legacyMetrics` measures every operation through
+`metricFactory` of `@leyyo/core`; they reach the infra endpoints when the application has imported
+`@leyyo/app-infra`, which plugs itself into the core (`@leyyo/legacy` never depends on it): `legacy_operations_total{connection, op, result}` and
 `legacy_operation_duration_seconds{connection, op}`. `op` is a fixed word of the driver (`exec`,
 `list`, `search`, `call`, ...), never a path, a command or a filter; `result` is `ok`,
-`not-found`, `conflict` or `error`.
+`not-found`, `conflict` or `error`. Tests read both from the recorder of `testTool.infra()`
+(`@leyyo/core/testing`).
 
 ## Testing without a server
 

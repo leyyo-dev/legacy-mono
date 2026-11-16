@@ -1,28 +1,4 @@
-import { testResets } from '@leyyo/core';
-
-/** A counter of `@leyyo/app-infra`, as far as the legacy base uses it. */
-interface MetricCounter {
-  inc(labels: Readonly<Record<string, string>>, value?: number): void;
-}
-
-/** A histogram of `@leyyo/app-infra`, as far as the legacy base uses it. */
-interface MetricHistogram {
-  observe(labels: Readonly<Record<string, string>>, value: number): void;
-}
-
-/** The part of `metrics` of `@leyyo/app-infra` the legacy base needs. */
-export interface MetricFactory {
-  createCounter(config: {
-    name: string;
-    help: string;
-    labelNames: readonly string[];
-  }): MetricCounter;
-  createHistogram(config: {
-    name: string;
-    help: string;
-    labelNames: readonly string[];
-  }): MetricHistogram;
-}
+import { metricFactory, testResets, type MetricCounter, type MetricHistogram } from '@leyyo/core';
 
 /**
  * An operation of a legacy connection: `connect`, `ping` and the driver's own, a fixed kebab-case
@@ -34,37 +10,25 @@ export type LegacyOperation = string;
 export type OperationResult = 'ok' | 'not-found' | 'conflict' | 'error';
 
 /**
- * The Prometheus metrics of the legacy connections. Nothing is measured until the host
- * attaches them, which it does only when the application has imported `@leyyo/app-infra`.
+ * The Prometheus metrics of the legacy connections, created through `metricFactory` of
+ * `@leyyo/core` at their first use. Nothing is measured until the application plugs a metrics
+ * package into the core.
  */
 export interface LegacyMetrics {
-  /** Creates the metrics once; later calls do nothing. */
-  attach(factory: MetricFactory): void;
   /** Counts an operation by how it ended and records how long it took. */
   measured(connection: string, op: LegacyOperation, result: OperationResult, seconds: number): void;
-  /** Only for tests: forgets the metrics, so another factory can be attached. */
+  /** Only for tests: forgets the metrics; they are created again at their first use. */
   $testReset(): void;
 }
 
-class LegacyMetricsImpl implements LegacyMetrics {
-  private _operations: MetricCounter | undefined;
-  private _duration: MetricHistogram | undefined;
+/** The metrics, once created. */
+interface LegacyMetricSet {
+  readonly operations: MetricCounter;
+  readonly duration: MetricHistogram;
+}
 
-  attach(factory: MetricFactory): void {
-    if (this._operations !== undefined) {
-      return;
-    }
-    this._operations = factory.createCounter({
-      name: 'legacy_operations_total',
-      help: 'Operations of a legacy connection, by how they ended',
-      labelNames: ['connection', 'op', 'result'],
-    });
-    this._duration = factory.createHistogram({
-      name: 'legacy_operation_duration_seconds',
-      help: 'How long an operation of a legacy connection took',
-      labelNames: ['connection', 'op'],
-    });
-  }
+class LegacyMetricsImpl implements LegacyMetrics {
+  private _metrics: LegacyMetricSet | undefined;
 
   measured(
     connection: string,
@@ -72,13 +36,30 @@ class LegacyMetricsImpl implements LegacyMetrics {
     result: OperationResult,
     seconds: number,
   ): void {
-    this._operations?.inc({ connection, op, result });
-    this._duration?.observe({ connection, op }, seconds);
+    const metrics = this._create();
+    metrics.operations.inc({ connection, op, result });
+    metrics.duration.observe({ connection, op }, seconds);
   }
 
   $testReset(): void {
-    this._operations = undefined;
-    this._duration = undefined;
+    this._metrics = undefined;
+  }
+
+  /** Creates the metrics in `metricFactory` once. */
+  private _create(): LegacyMetricSet {
+    this._metrics ??= {
+      operations: metricFactory.createCounter({
+        name: 'legacy_operations_total',
+        help: 'Operations of a legacy connection, by how they ended',
+        labelNames: ['connection', 'op', 'result'],
+      }),
+      duration: metricFactory.createHistogram({
+        name: 'legacy_operation_duration_seconds',
+        help: 'How long an operation of a legacy connection took',
+        labelNames: ['connection', 'op'],
+      }),
+    };
+    return this._metrics;
   }
 }
 

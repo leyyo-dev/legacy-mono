@@ -31,7 +31,6 @@ export {
   legacyMetrics,
   type LegacyMetrics,
   type LegacyOperation,
-  type MetricFactory,
   type OperationResult,
 } from './metrics.ts';
 export { LegacyFileTypeItems, type LegacyFileType } from './legacy-file-type.ts';

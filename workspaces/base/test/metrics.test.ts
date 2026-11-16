@@ -1,23 +1,41 @@
 import { afterEach, describe, test } from 'vitest';
 import { strict as assert } from 'node:assert';
-import { config } from '@leyyo/core';
-import { testTool } from '@leyyo/core/testing';
-import { MetricsService } from '@leyyo/app-infra';
+import { config, testResets } from '@leyyo/core';
+import { testTool, type RecordingInfra } from '@leyyo/core/testing';
 import { legacyMetrics, legacies } from '@leyyo/legacy';
 import { FakeLegacy, fakeLibraryError } from './fake.ts';
 
-afterEach(() => {
+afterEach(async () => {
   legacyMetrics.$testReset();
   legacies.$testReset();
   config.$testReset();
+  // Unplugs the recorder of the core contracts (healthChecks, metricFactory, drainNeeds).
+  await testResets.$testRun();
 });
+
+/**
+ * The measurements of the recorder as lines of the Prometheus text format, `name{labels} value`;
+ * a histogram counts its observations as `name_count`.
+ */
+function render(infra: RecordingInfra): string {
+  const values = new Map<string, number>();
+  for (const metric of infra.metrics.values()) {
+    const name = metric.kind === 'histogram' ? `${metric.spec.name}_count` : metric.spec.name;
+    for (const call of metric.calls) {
+      const text = Object.entries(call.labels)
+        .map(([k, v]) => `${k}="${v}"`)
+        .join(',');
+      const key = `${name}{${text}}`;
+      values.set(key, (values.get(key) ?? 0) + (call.op === 'observe' ? 1 : call.value));
+    }
+  }
+  return [...values].map(([key, value]) => `${key} ${String(value)}`).join('\n');
+}
 
 describe('[7.1] metrics', () => {
   test('[7.1.1] operations are counted by result and timed, labelled by connection and op', async () => {
     config.load({ sources: [testTool.source()] });
-    const service = new MetricsService();
-    legacyMetrics.attach(service);
-    legacyMetrics.attach(service);
+    const infra = testTool.infra();
     const db = FakeLegacy.create('main').configure({}).attach();
     await db.connect();
     await db.echo('/secret/path');
@@ -28,7 +46,7 @@ describe('[7.1] metrics', () => {
     db.native.next = fakeLibraryError('other');
     await assert.rejects(db.echo('/secret/path'));
     await db.ping();
-    const text = await service.render();
+    const text = render(infra);
     const cases: [string, string][] = [
       ['connect', 'ok'],
       ['ping', 'ok'],

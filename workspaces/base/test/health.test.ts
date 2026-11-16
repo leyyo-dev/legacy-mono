@@ -1,9 +1,7 @@
 import { afterEach, describe, test, vi } from 'vitest';
 import { strict as assert } from 'node:assert';
-import { config, connections, ServiceUnavailableError } from '@leyyo/core';
-import { testMatch, testTool } from '@leyyo/core/testing';
-import '@leyyo/app-infra';
-import { health } from '@leyyo/app-infra';
+import { config, connections, ServiceUnavailableError, testResets } from '@leyyo/core';
+import { testTool } from '@leyyo/core/testing';
 import {
   LegacyAuthenticationError,
   LegacyHost,
@@ -13,24 +11,26 @@ import {
 } from '@leyyo/legacy';
 import { FakeLegacy, fakeLibraryError } from './fake.ts';
 
-afterEach(() => {
+afterEach(async () => {
   vi.useRealTimers();
   connections.$testReset();
   legacies.$testReset();
-  health.$testReset();
   config.$testReset();
+  // Unplugs the recorder of the core contracts (healthChecks, metricFactory, drainNeeds).
+  await testResets.$testRun();
 });
 
 describe('[5.1] health checks', () => {
-  test('[5.1.1] every connection gets a non-critical check once @leyyo/app-infra is loaded', async () => {
+  test('[5.1.1] every connection gets a non-critical check in healthChecks of the core', async () => {
     config.load({ sources: [testTool.source()] });
+    const infra = testTool.infra();
     const main = FakeLegacy.create('main').configure({}).attach();
     const host = new LegacyHost();
     await host.connect();
-    testMatch.like((await health.check()).components['legacy-main'], {
-      status: 'UP',
-      critical: false,
-    });
+    const check = infra.checks.get('legacy-main');
+    assert.ok(check !== undefined);
+    assert.equal(check.critical, false);
+    await check.check(new AbortController().signal);
     assert.ok(main.native.calls.includes('check'));
     await main.close();
     await host.close();

@@ -1,15 +1,14 @@
 import {
   connections,
+  healthChecks,
   Injectable,
   logger,
   type Connection,
   OnBootstrap,
   OnShutdown,
-  packageGuard,
 } from '@leyyo/core';
 import { LegacyUnavailableError } from './legacy-unavailable.error.ts';
-import { legacyMetrics } from './metrics.ts';
-import { healthChecks, legacies, type LegacyPoolImpl } from './pool.ts';
+import { legacies, type LegacyPoolImpl } from './pool.ts';
 
 // The pool with the methods the package uses itself.
 const connectionPool = legacies as LegacyPoolImpl;
@@ -18,9 +17,10 @@ const log = logger.named('leyyo.legacy');
 
 /**
  * Puts the legacy connections into the lifecycle: they open at bootstrap and close at shutdown.
- * When the application has imported `@leyyo/app-infra`, every connection gets a non-critical
- * health check, `legacy-<name>`, and `legacyMetrics` measures the operations. Joins the application when the package is imported; never
- * call it yourself.
+ * Every connection gets a non-critical health check, `legacy-<name>`, in `healthChecks` of
+ * `@leyyo/core`, and `legacyMetrics` measures the operations through `metricFactory`; both report
+ * once the application plugs in its infra package. Joins the application when the package is
+ * imported; never call it yourself.
  */
 @Injectable()
 export class LegacyHost {
@@ -42,7 +42,7 @@ export class LegacyHost {
         }),
       ),
     );
-    await this._attachInfra();
+    this._registerChecks();
   }
 
   /**
@@ -63,27 +63,17 @@ export class LegacyHost {
     );
   }
 
-  /**
-   * A check per connection and the metrics of `legacyMetrics`, when the application has
-   * imported `@leyyo/app-infra`; it is never loaded from here, so an application without it gets
-   * no infra endpoints.
-   */
-  private async _attachInfra(): Promise<void> {
-    if (!packageGuard.has('@leyyo/app-infra')) {
-      return;
-    }
-    const infra = await import('@leyyo/app-infra');
-    legacyMetrics.attach(infra.metrics);
+  /** A check per connection in `healthChecks` of `@leyyo/core`, once per process. */
+  private _registerChecks(): void {
     for (const connection of connectionPool.list()) {
       const name = `legacy-${connection.name}`;
       if (!healthChecks.has(name)) {
-        infra.health.register({
+        healthChecks.register({
           name,
           critical: false,
           ...this._connectionOf(connection.name),
           check: () => connection.ping(),
         });
-        healthChecks.add(name);
       }
     }
   }

@@ -1,6 +1,4 @@
 import { connections } from '@leyyo/core';
-import '@leyyo/app-infra';
-import { health, metrics, MetricsService } from '@leyyo/app-infra';
 import {
   LegacyHost,
   legacies,
@@ -26,20 +24,12 @@ dataSourceContractSuite(9, {
       ? fakeLibraryError('unavailable', 'refused')
       : undefined;
   },
-  health,
   inject: (name) => InjectLegacy(name),
-  metrics: {
-    service: () => new MetricsService(),
-    attach: (service) => {
-      legacyMetrics.attach(service);
-    },
-    render: (service) => service.render(),
-  },
+  // Health checks and metrics through the core contracts, read from testTool.infra().
+  infra: true,
   reset: () => {
     connections.$testReset();
-    health.$testReset();
-    // The host attaches the metrics to the service of the process; forget them on both sides.
-    metrics.registry.clear();
+    // Forgets the metrics; they are created again at their first use.
     legacyMetrics.$testReset();
   },
 });
