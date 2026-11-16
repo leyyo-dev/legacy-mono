@@ -335,6 +335,28 @@ describe('[1.1] IMAP without a server', () => {
       (await testTool.rejectionOf(db.move('INBOX', [1], 'Archive'))) instanceof LegacyNotFoundError,
     );
   });
+
+  test('[1.1.11] a close waits for LOGOUT at most 5 seconds; then the connection is closed', async () => {
+    const { db } = await fakeOpen('logout');
+    const proto = imapflow.ImapFlow.prototype;
+    vi.spyOn(proto, 'logout').mockReturnValue(new Promise<void>(() => undefined));
+    const closes = vi.spyOn(proto, 'close').mockReturnValue(undefined);
+    const flow = db.native;
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      let isClosed = false;
+      const closing = db.close().then(() => {
+        isClosed = true;
+      });
+      await vi.advanceTimersByTimeAsync(4_900);
+      assert.equal(isClosed, false);
+      await vi.advanceTimersByTimeAsync(100);
+      await closing;
+      assert.ok(closes.mock.contexts.includes(flow));
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
 
 describe.skipIf(host === undefined)('[2.1] IMAP server', () => {

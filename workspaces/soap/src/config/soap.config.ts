@@ -30,6 +30,13 @@ export interface LegacySoapConf extends LegacyOptions {
   readonly password?: string | undefined;
   /** How `ws-security` sends the password: `text` (the default) or `digest`. */
   readonly passwordType?: LegacySoapPasswordType | undefined;
+  /**
+   * How many bytes an answer (a call's, the WSDL's, a schema's) may have; it is refused with
+   * `LegacyQuotaError` as it is read, never read whole first. 10 MiB when missing, `0` for no
+   * limit. A streamed answer (`stream: true` of `.native(...)`) is counted by axios as it is read and
+   * cut at the limit the same way.
+   */
+  readonly maxResponseBytes?: number | undefined;
 }
 
 /** The options of a SOAP connection: those of the config, and what only code can give. */
@@ -68,4 +75,6 @@ export class LegacySoapConfig implements LegacySoapConf {
   @Field('integer | undefined') connectTimeoutMs: number | undefined;
   /** `LEGACY_SOAP_TIMEOUT_MS`: how long one call may take; 60 s when missing, `0` for no limit. */
   @Field('integer | undefined') timeoutMs: number | undefined;
+  /** `LEGACY_SOAP_MAX_RESPONSE_BYTES`: how many bytes an answer may have; 10 MiB when missing, `0` for no limit. */
+  @Field('integer | undefined') maxResponseBytes: number | undefined;
 }

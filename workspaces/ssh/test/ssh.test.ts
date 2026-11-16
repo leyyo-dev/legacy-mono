@@ -2,7 +2,14 @@ import { createReadStream } from 'node:fs';
 import { Readable } from 'node:stream';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, test, vi } from 'vitest';
 import { strict as assert } from 'node:assert';
-import { config, DeveloperError, envSource, sourceHookTool, type SourceOpened } from '@leyyo/core';
+import {
+  config,
+  DeveloperError,
+  envSource,
+  Logger,
+  sourceHookTool,
+  type SourceOpened,
+} from '@leyyo/core';
 import { testMatch, testTool } from '@leyyo/core/testing';
 import {
   LegacyAuthenticationError,
@@ -287,6 +294,33 @@ describe('[3] fake SSH server', () => {
       await vi.waitFor(() => {
         assert.equal(server.connections, 0);
       });
+    });
+
+    test('[3.2.13] an error of a ready connection is logged with the error; the next operation connects again', async () => {
+      const warned: unknown[][] = [];
+      // `warn` is a getter of every logger; it answers a recorder for the test.
+      const loggers = Logger.prototype as unknown as Record<'warn', unknown>;
+      const spy = vi.spyOn(loggers, 'warn', 'get').mockReturnValue((...args: unknown[]) => {
+        warned.push(args);
+      });
+      const ssh = LegacySsh.create('failed').configure(optionsOf()).attach();
+      try {
+        await ssh.connect();
+        const failure = Object.assign(new Error('Bad packet length'), { level: 'protocol' });
+        ssh.native.emit('error', failure);
+        assert.deepEqual(
+          warned.filter((i) => i[1] === failure),
+          [['The SSH connection failed', failure, { connection: 'failed' }]],
+        );
+        // ssh2 ends the connection after such an error.
+        ssh.native.end();
+        await vi.waitFor(async () => {
+          assert.equal((await ssh.exec('echo again')).stdout, 'again\n');
+        });
+      } finally {
+        spy.mockRestore();
+        await ssh.close();
+      }
     });
   });
 

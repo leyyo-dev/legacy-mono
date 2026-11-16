@@ -178,9 +178,14 @@ export class LegacySsh<O extends LegacySshOptions = LegacySshOptions> extends Le
     this._isClosing = false;
     this._config = undefined;
     const client = new Client();
-    // An error comes with a close; the close handler reports a dropped connection, and a connect
-    // reports its own error.
-    client.on('error', () => undefined);
+    // An error comes with a close, and the close handler reports the drop. A connect reports its
+    // own error, so only an error of a ready connection is logged here (with the error itself,
+    // which the drop warning cannot give); a close of ours is no failure.
+    client.on('error', (e: unknown) => {
+      if (this._isReady && !this._isClosing) {
+        log.warn('The SSH connection failed', e, { connection: this.name });
+      }
+    });
     client.on('close', () => {
       const wasReady = this._isReady;
       this._isReady = false;

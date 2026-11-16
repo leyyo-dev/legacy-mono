@@ -5,6 +5,7 @@ import {
   LegacyAuthenticationError,
   LegacyBase,
   LegacyConflictError,
+  legacyDownloadGuard,
   LegacyNotFoundError,
   LegacyQuotaError,
   LegacyRequestError,
@@ -194,7 +195,8 @@ export class LegacyFtp extends LegacyBase<Client, LegacyFtpOptions> implements L
   /**
    * The content of a file as a stream. The connection runs no other operation until the stream is
    * read to its end or destroyed; destroying it early closes the control connection, which the
-   * next operation opens again.
+   * next operation opens again. A stream left unread longer than `downloadIdleTimeoutMs` (60
+   * seconds by default) is destroyed with `LegacyTimeoutError` the same way.
    * @throws {LegacyNotFoundError} when the file does not exist, and the other error classes; an
    * error after the start destroys the stream with the mapped error.
    */
@@ -210,9 +212,25 @@ export class LegacyFtp extends LegacyBase<Client, LegacyFtpOptions> implements L
             // A missing file fails here, before the stream is given out.
             await this._size(client, absolute);
             const stream = new PassThrough();
-            resolve(stream);
+            let isDownloaded = false;
+            // The guard listens for errors from the start, so a failure before anyone reads never
+            // ends the process; a stream left unread or destroyed early closes the control
+            // connection, which ends the download and frees the queue.
+            resolve(
+              legacyDownloadGuard.wrap(stream, {
+                connection: this.name,
+                op: 'read-stream',
+                idleTimeoutMs: this.resolved().downloadIdleTimeoutMs,
+                release: () => {
+                  if (!isDownloaded) {
+                    client.close();
+                  }
+                },
+              }),
+            );
             try {
               await client.downloadTo(stream, absolute);
+              isDownloaded = true;
             } catch (e) {
               client.close();
               stream.destroy(this.mapError(e, 'read-stream'));

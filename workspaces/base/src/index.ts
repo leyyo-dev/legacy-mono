@@ -18,6 +18,12 @@ export { LegacyTimeoutError } from './legacy-timeout.error.ts';
 export { LegacyUnavailableError } from './legacy-unavailable.error.ts';
 export type { LegacyErrorClass } from './base.ts';
 export type { LegacyFileBody, LegacyFileEntry, LegacyFiles, LegacyWriteOptions } from './files.ts';
+export {
+  LEGACY_DOWNLOAD_IDLE_TIMEOUT_MS,
+  legacyDownloadGuard,
+  type LegacyDownloadGuard,
+  type LegacyDownloadGuardOptions,
+} from './download-guard.ts';
 export { LegacyHost } from './host.ts';
 export type { LegacyHook } from './hooks.ts';
 export { InjectLegacy } from './inject.ts';

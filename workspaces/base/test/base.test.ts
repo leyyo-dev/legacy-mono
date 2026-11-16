@@ -1,6 +1,6 @@
-import { afterEach, describe, test } from 'vitest';
+import { afterEach, describe, test, vi } from 'vitest';
 import { strict as assert } from 'node:assert';
-import { Injectable } from '@leyyo/core';
+import { Injectable, Logger } from '@leyyo/core';
 import { testMatch, testTool } from '@leyyo/core/testing';
 import {
   InjectLegacy,
@@ -59,6 +59,33 @@ describe('[3.3] host', () => {
       op: 'connect',
     });
   });
+
+  test('[3.3.4] a connection that fails to close is logged as a warning; the others still close', async () => {
+    const warned: unknown[][] = [];
+    // `warn` is a getter of every logger; it answers a recorder for the test.
+    const loggers = Logger.prototype as unknown as Record<'warn', unknown>;
+    const spy = vi.spyOn(loggers, 'warn', 'get').mockReturnValue((...args: unknown[]) => {
+      warned.push(args);
+    });
+    try {
+      const broken = FakeLegacy.create('broken').configure({}).attach();
+      const other = FakeLegacy.create('other').configure({}).attach();
+      await broken.connect();
+      await other.connect();
+      const client = other.native;
+      const failure = fakeLibraryError('other', 'cannot close');
+      broken.failShut = failure;
+      await new LegacyHost().close();
+      assert.equal(client.isClosed, true);
+      assert.equal(other.isConnected, false);
+      const logged = warned.filter((i) => i[0] === 'A legacy connection failed to close');
+      assert.equal(logged.length, 1);
+      assert.ok(logged[0]?.[1] instanceof LegacySystemError);
+      testMatch.same(logged[0][2], { connection: 'broken' });
+    } finally {
+      spy.mockRestore();
+    }
+  });
 });
 
 describe('[3.4] operations', () => {
@@ -97,6 +124,37 @@ describe('[3.4] operations', () => {
     const legacy = FakeLegacy.create().configure({}).attach();
     const own = new LegacyUnavailableError({ connection: 'x', op: 'y' });
     assert.equal(legacy.mapError(own), own);
+  });
+
+  test('[3.4.4] a second connect while one runs waits for it; the driver opens one client', async () => {
+    const legacy = FakeLegacy.create().configure({}).attach();
+    let open: () => void = () => undefined;
+    legacy.openGate = new Promise<void>((resolve) => {
+      open = resolve;
+    });
+    const first = legacy.connect();
+    const second = legacy.connect();
+    open();
+    await Promise.all([first, second]);
+    assert.equal(legacy.openedClients.length, 1);
+    assert.equal(legacy.native, legacy.openedClients[0]);
+    await legacy.close();
+  });
+
+  test('[3.4.5] a close during a connect closes the client that connect opened', async () => {
+    const legacy = FakeLegacy.create().configure({}).attach();
+    let open: () => void = () => undefined;
+    legacy.openGate = new Promise<void>((resolve) => {
+      open = resolve;
+    });
+    const connecting = legacy.connect();
+    const closing = legacy.close();
+    open();
+    await connecting;
+    await closing;
+    assert.equal(legacy.openedClients.length, 1);
+    assert.equal(legacy.openedClients[0]?.isClosed, true);
+    assert.equal(legacy.isConnected, false);
   });
 });
 

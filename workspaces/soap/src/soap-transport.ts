@@ -17,6 +17,8 @@ export interface SoapTransportSettings {
   readonly httpsAgent: Agent | undefined;
   /** How long a request may take when it gives no time of its own. */
   readonly timeoutMs: number | undefined;
+  /** How many bytes an answer may have; `0` for no limit. */
+  readonly maxResponseBytes: number;
   /** The error a WSDL or schema download ends with when the server answers other than 200. */
   readonly downloadError: (status: number) => unknown;
 }
@@ -96,6 +98,7 @@ export class SoapTransport extends HttpClient {
     exheaders?: IHeaders,
     exoptions?: IExOptions,
   ): ReturnType<HttpClient['requestStream']> {
+    // axios counts the bytes of a streamed answer too and cuts it at `maxContentLength`.
     return super.requestStream(
       rurl,
       data,
@@ -150,12 +153,14 @@ export class SoapTransport extends HttpClient {
     return parsed.origin;
   }
 
-  /** The agent and the timeout, unless the request gives its own. */
+  /** The agent, the timeout and the size limit of an answer, unless the request gives its own. */
   private _options(given: IExOptions | undefined): IExOptions {
-    const { httpsAgent, timeoutMs } = this._settings;
+    const { httpsAgent, timeoutMs, maxResponseBytes } = this._settings;
     return {
       ...(httpsAgent === undefined ? {} : { httpsAgent }),
       ...(timeoutMs === undefined ? {} : { timeout: timeoutMs }),
+      // axios counts the bytes as they come and stops the answer at the limit; -1 is no limit.
+      maxContentLength: maxResponseBytes > 0 ? maxResponseBytes : -1,
       ...given,
     };
   }

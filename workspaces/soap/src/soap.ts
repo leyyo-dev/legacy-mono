@@ -125,6 +125,12 @@ const STATUSES: Readonly<Record<number, LegacyErrorClass>> = {
  */
 const TIMEOUT_MS = 60 * 1000;
 
+/** How many bytes an answer may have when the options give no `maxResponseBytes`: 10 MiB. */
+const MAX_RESPONSE_BYTES = 10 * 1024 * 1024;
+
+/** The start of axios' message for an answer over `maxContentLength`. */
+const TOO_LARGE = 'maxContentLength size of';
+
 /** The code axios gives a call that ran over its `timeout`: that call fails, the service stays up. */
 const CALL_TIMEOUT = 'ECONNABORTED';
 
@@ -256,7 +262,8 @@ export class LegacySoap extends LegacyBase<Client, LegacySoapOptions, LegacySoap
    */
   protected async open(): Promise<Client> {
     const options = this.resolved();
-    const { wsdlUrl, endpoint, user, password, connectTimeoutMs, timeoutMs } = options;
+    const { wsdlUrl, endpoint, user, password, connectTimeoutMs, timeoutMs, maxResponseBytes } =
+      options;
     const security = options.security ?? 'none';
     if (security !== 'none' && (user === undefined || user === '')) {
       throw new DeveloperError(
@@ -290,6 +297,7 @@ export class LegacySoap extends LegacyBase<Client, LegacySoapOptions, LegacySoap
       httpsAgent: ownAgent ?? givenAgent,
       // axios waits without a limit when it is missing; 0 keeps that.
       timeoutMs: timeoutMs ?? TIMEOUT_MS,
+      maxResponseBytes: maxResponseBytes ?? MAX_RESPONSE_BYTES,
       downloadError: (status) => {
         const cls = STATUSES[status] ?? LegacySystemError;
         return new cls({ connection: this.name, op: 'connect', status });
@@ -383,6 +391,10 @@ export class LegacySoap extends LegacyBase<Client, LegacySoapOptions, LegacySoap
     const code = this._codeOf(e);
     if (code === 'ENOENT') {
       return LegacyNotFoundError;
+    }
+    if (e instanceof Error && e.message.startsWith(TOO_LARGE)) {
+      // An answer over maxResponseBytes: that call fails, the service stays up.
+      return LegacyQuotaError;
     }
     if (code === CALL_TIMEOUT) {
       return LegacyTimeoutError;

@@ -75,14 +75,28 @@ export class FakeLegacy extends LegacyBase<FakeClient> {
     });
   }
 
-  protected open(): Promise<FakeClient> {
+  /** When set, `open` waits for it before it gives its client. */
+  openGate: Promise<void> | undefined;
+  /** Every client `open` gave, in order. */
+  readonly openedClients: FakeClient[] = [];
+
+  protected async open(): Promise<FakeClient> {
     if (this.failOpen !== undefined) {
-      return Promise.reject(this.failOpen);
+      throw this.failOpen;
     }
-    return Promise.resolve({ calls: [], isClosed: false });
+    await this.openGate;
+    const client: FakeClient = { calls: [], isClosed: false };
+    this.openedClients.push(client);
+    return client;
   }
 
+  /** When set, `shut` fails with it. */
+  failShut: Error | undefined;
+
   protected shut(native: FakeClient): Promise<void> {
+    if (this.failShut !== undefined) {
+      return Promise.reject(this.failShut);
+    }
     native.isClosed = true;
     return Promise.resolve();
   }

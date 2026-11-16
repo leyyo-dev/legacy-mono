@@ -100,7 +100,9 @@ a file on OpenSSH, so a file written in between is refused too. The folder must 
 `write` and the health check included: a write that times out (`LegacyTimeoutError`; the
 connection stays up) stops its transfer and removes its temporary file, so it never renames into
 place later, over the file of a newer write. A call on a channel that closes (the connection
-dropped) fails at once with `LegacyUnavailableError`. When the temporary file of a failed write
+dropped) fails at once with `LegacyUnavailableError`; so does one on a channel that fails (a
+protocol error such as a malformed packet: the error is logged at `warn`, becomes the cause, and the
+next call opens a new channel). When the temporary file of a failed write
 cannot be removed then (the channel is gone, or the server does not answer within `timeoutMs`),
 the connection keeps its path and removes it once it has connected again; one the server refuses
 to remove is logged, and those still kept at `close()` are logged too (at most 100 are kept).
@@ -116,21 +118,22 @@ those of `@leyyo/legacy-ssh`.
 
 ## Environment variables
 
-| Key                                 | Type                 | Default    | Secret | Aliases |
-| ----------------------------------- | -------------------- | ---------- | ------ | ------- |
-| `LEGACY_SFTP_HOST`                  | text                 | (required) |        |         |
-| `LEGACY_SFTP_PORT`                  | integer              | `22`       |        |         |
-| `LEGACY_SFTP_USER`                  | text                 | (required) |        |         |
-| `LEGACY_SFTP_PASSWORD`              | text \| undefined    | (optional) | secret |         |
-| `LEGACY_SFTP_PRIVATE_KEY`           | text \| undefined    | (optional) | secret |         |
-| `LEGACY_SFTP_PASSPHRASE`            | text \| undefined    | (optional) | secret |         |
-| `LEGACY_SFTP_HOST_FINGERPRINT`      | text \| undefined    | (optional) |        |         |
-| `LEGACY_SFTP_IS_HOST_KEY_UNCHECKED` | boolean \| undefined | (optional) |        |         |
-| `LEGACY_SFTP_ROOT`                  | text \| undefined    | (optional) |        |         |
-| `LEGACY_SFTP_CONNECT_TIMEOUT_MS`    | integer \| undefined | (optional) |        |         |
-| `LEGACY_SFTP_TIMEOUT_MS`            | integer \| undefined | (optional) |        |         |
-| `LEGACY_SFTP_KEEPALIVE_INTERVAL_MS` | integer \| undefined | (optional) |        |         |
-| `LEGACY_SFTP_KEEPALIVE_COUNT_MAX`   | integer \| undefined | (optional) |        |         |
+| Key                                    | Type                 | Default    | Secret | Aliases |
+| -------------------------------------- | -------------------- | ---------- | ------ | ------- |
+| `LEGACY_SFTP_HOST`                     | text                 | (required) |        |         |
+| `LEGACY_SFTP_PORT`                     | integer              | `22`       |        |         |
+| `LEGACY_SFTP_USER`                     | text                 | (required) |        |         |
+| `LEGACY_SFTP_PASSWORD`                 | text \| undefined    | (optional) | secret |         |
+| `LEGACY_SFTP_PRIVATE_KEY`              | text \| undefined    | (optional) | secret |         |
+| `LEGACY_SFTP_PASSPHRASE`               | text \| undefined    | (optional) | secret |         |
+| `LEGACY_SFTP_HOST_FINGERPRINT`         | text \| undefined    | (optional) |        |         |
+| `LEGACY_SFTP_IS_HOST_KEY_UNCHECKED`    | boolean \| undefined | (optional) |        |         |
+| `LEGACY_SFTP_ROOT`                     | text \| undefined    | (optional) |        |         |
+| `LEGACY_SFTP_CONNECT_TIMEOUT_MS`       | integer \| undefined | (optional) |        |         |
+| `LEGACY_SFTP_TIMEOUT_MS`               | integer \| undefined | (optional) |        |         |
+| `LEGACY_SFTP_DOWNLOAD_IDLE_TIMEOUT_MS` | integer \| undefined | (optional) |        |         |
+| `LEGACY_SFTP_KEEPALIVE_INTERVAL_MS`    | integer \| undefined | (optional) |        |         |
+| `LEGACY_SFTP_KEEPALIVE_COUNT_MAX`      | integer \| undefined | (optional) |        |         |
 
 Read only when an instance is configured with the config of the driver (on demand); an instance
 named other than `main` reads the same keys with its name after the prefix (`LEGACY_SFTP_INBOX_HOST`). ssh2 reads

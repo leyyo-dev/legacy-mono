@@ -105,16 +105,17 @@ certificate the client does not trust, too) `LegacySystemError`.
 
 ## Environment variables
 
-| Key                             | Type                           | Default      | Secret |
-| ------------------------------- | ------------------------------ | ------------ | ------ |
-| `LEGACY_FTP_HOST`               | text                           | (required)   |        |
-| `LEGACY_FTP_PORT`               | integer \| undefined           | 21 / 990     |        |
-| `LEGACY_FTP_USER`               | text \| undefined              | `anonymous`  |        |
-| `LEGACY_FTP_PASSWORD`           | text \| undefined              |              | secret |
-| `LEGACY_FTP_SECURITY`           | `none`, `explicit`, `implicit` | `none`       |        |
-| `LEGACY_FTP_ROOT`               | text \| undefined              | login folder |        |
-| `LEGACY_FTP_CONNECT_TIMEOUT_MS` | integer \| undefined           |              |        |
-| `LEGACY_FTP_TIMEOUT_MS`         | integer \| undefined           | 30000        |        |
+| Key                                   | Type                           | Default      | Secret |
+| ------------------------------------- | ------------------------------ | ------------ | ------ |
+| `LEGACY_FTP_HOST`                     | text                           | (required)   |        |
+| `LEGACY_FTP_PORT`                     | integer \| undefined           | 21 / 990     |        |
+| `LEGACY_FTP_USER`                     | text \| undefined              | `anonymous`  |        |
+| `LEGACY_FTP_PASSWORD`                 | text \| undefined              |              | secret |
+| `LEGACY_FTP_SECURITY`                 | `none`, `explicit`, `implicit` | `none`       |        |
+| `LEGACY_FTP_ROOT`                     | text \| undefined              | login folder |        |
+| `LEGACY_FTP_CONNECT_TIMEOUT_MS`       | integer \| undefined           |              |        |
+| `LEGACY_FTP_TIMEOUT_MS`               | integer \| undefined           | 30000        |        |
+| `LEGACY_FTP_DOWNLOAD_IDLE_TIMEOUT_MS` | integer \| undefined           |              |        |
 
 Read only when a connection is configured with `LEGACY_FTP_CONFIG` (on demand); a connection
 named other than `main` reads the same keys with its name after the prefix

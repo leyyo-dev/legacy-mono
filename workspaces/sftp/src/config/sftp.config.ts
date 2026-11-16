@@ -14,6 +14,12 @@ export interface LegacySftpOptions extends LegacySshOptions {
    * folder when missing. It must exist and be a folder; the driver never creates it.
    */
   readonly root?: string | undefined;
+  /**
+   * How long a stream of `readStream` may go unread (no data taken by its reader) before it is
+   * destroyed with `LegacyTimeoutError` and the remote file handle it holds is closed; 60 seconds
+   * when missing, `0` for no limit.
+   */
+  readonly downloadIdleTimeoutMs?: number | undefined;
 }
 
 /**
@@ -25,4 +31,6 @@ export interface LegacySftpOptions extends LegacySshOptions {
 export class LegacySftpConfig extends LegacySshCommonConfig implements LegacySftpOptions {
   /** The folder every path is relative to; the login folder when missing. */
   @Field('text | undefined') @Sealed() root: string | undefined;
+  /** `LEGACY_SFTP_DOWNLOAD_IDLE_TIMEOUT_MS`: how long a `readStream` may go unread; 60 s when missing, `0` for no limit. */
+  @Field('integer | undefined') downloadIdleTimeoutMs: number | undefined;
 }

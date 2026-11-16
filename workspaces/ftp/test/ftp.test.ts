@@ -197,6 +197,26 @@ describe.skipIf(host === undefined)('[2] FTP server', () => {
       stream.destroy();
       assert.equal(await ftp.exists('big.bin'), true);
     });
+
+    test('[2.1.12] a stream nobody reads is destroyed after downloadIdleTimeoutMs and frees the connection', async () => {
+      const unread = LegacyFtp.create('unread')
+        .configure({ ...scoped, downloadIdleTimeoutMs: 200 })
+        .$leyyo.build();
+      await unread.connect();
+      try {
+        const stream = await unread.readStream('big.bin');
+        await vi.waitFor(() => {
+          assert.equal(stream.destroyed, true);
+        });
+        const error = await testTool.rejectionOf(text(stream));
+        assert.ok(error instanceof LegacyTimeoutError);
+        testMatch.like(error.params, { connection: 'unread', op: 'read-stream' });
+        assert.equal(await unread.exists('big.bin'), true);
+        assert.equal((await unread.read('big.bin')).length, 2 * 1024 * 1024);
+      } finally {
+        await unread.close();
+      }
+    }, 30_000);
   });
 
   describe('[2.2] connecting', () => {

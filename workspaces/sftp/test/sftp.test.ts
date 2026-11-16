@@ -4,7 +4,7 @@ import { Readable } from 'node:stream';
 import { text } from 'node:stream/consumers';
 import { afterAll, afterEach, beforeAll, describe, test, vi } from 'vitest';
 import { strict as assert } from 'node:assert';
-import { config, envSource } from '@leyyo/core';
+import { config, envSource, Logger } from '@leyyo/core';
 import { testMatch, testTool } from '@leyyo/core/testing';
 import {
   LegacyAuthenticationError,
@@ -385,6 +385,88 @@ describe('[3] fake SFTP server', () => {
       } finally {
         await sftp.close();
         await dead.stop();
+      }
+    });
+
+    test('[3.2.10] a protocol error of the channel fails a pending operation at once, logged; the next one opens a new channel', async () => {
+      const warned: unknown[][] = [];
+      // `warn` is a getter of every logger; it answers a recorder for the test.
+      const loggers = Logger.prototype as unknown as Record<'warn', unknown>;
+      const spy = vi.spyOn(loggers, 'warn', 'get').mockReturnValue((...args: unknown[]) => {
+        warned.push(args);
+      });
+      // The default timeout (5 minutes): only the channel's error can end the write in time.
+      const sftp = LegacySftp.create('protocol').configure(optionsOf('files')).attach();
+      try {
+        await sftp.connect();
+        const channel = await sftp.$leyyo.channel();
+        const body = new Readable({ read: () => undefined });
+        body.push('partial');
+        const pending = testTool.rejectionOf(sftp.write('protocol.txt', body));
+        const temps = async (): Promise<string[]> =>
+          (await readdir(join(server.folder, 'files'))).filter((i) =>
+            i.startsWith('.protocol.txt.'),
+          );
+        await vi.waitFor(async () => {
+          assert.equal((await temps()).length, 1);
+        });
+        // What ssh2 does on a malformed packet: an error on the channel, then its end.
+        const failure = Object.assign(new Error('Bad packet length'), { level: 'sftp-protocol' });
+        const startedAt = Date.now();
+        channel.emit('error', failure);
+        const error = await pending;
+        assert.ok(Date.now() - startedAt < 1_000);
+        assert.ok(error instanceof LegacyUnavailableError);
+        testMatch.like(error.params, { connection: 'protocol', op: 'write' });
+        assert.equal(error.$causes[0], failure);
+        assert.deepEqual(
+          warned.filter((i) => i[1] === failure),
+          [
+            [
+              'The SFTP channel failed; the next operation opens a new one',
+              failure,
+              { connection: 'protocol' },
+            ],
+          ],
+        );
+        // A new channel answers and removes the temporary file of the failed write.
+        assert.notEqual(await sftp.$leyyo.channel(), channel);
+        await sftp.write('protocol.txt', 'whole');
+        assert.equal(Buffer.from(await sftp.read('protocol.txt')).toString(), 'whole');
+        await vi.waitFor(async () => {
+          testMatch.same(await temps(), []);
+        });
+        await sftp.remove('protocol.txt');
+      } finally {
+        spy.mockRestore();
+        await sftp.close();
+      }
+    });
+
+    test('[3.2.11] a readStream nobody reads is destroyed after downloadIdleTimeoutMs; the connection goes on', async () => {
+      const sftp = LegacySftp.create('unread')
+        .configure({ ...optionsOf('files'), downloadIdleTimeoutMs: 100 })
+        .attach();
+      try {
+        await sftp.connect();
+        await sftp.write('unread.txt', 'x'.repeat(1024 * 1024));
+        const stream = await sftp.readStream('unread.txt');
+        await vi.waitFor(() => {
+          assert.equal(stream.destroyed, true);
+        });
+        const error = await testTool.rejectionOf(text(stream));
+        assert.ok(error instanceof LegacyTimeoutError);
+        testMatch.like(error.params, {
+          connection: 'unread',
+          op: 'read-stream',
+          idleTimeoutMs: 100,
+        });
+        // A stream that is read is never cut, however long the whole read takes.
+        const read = await sftp.readStream('unread.txt');
+        assert.equal((await text(read)).length, 1024 * 1024);
+        await sftp.remove('unread.txt');
+      } finally {
+        await sftp.close();
       }
     });
   });

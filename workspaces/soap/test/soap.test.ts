@@ -485,6 +485,39 @@ describe('[3.2] on a SOAP server in the process', () => {
       assert.equal((error as DeveloperError).code, 'leyyo.legacy.soap.unknown-operation');
     }
   });
+
+  test('[3.2.11] an answer over maxResponseBytes is LegacyQuotaError; the service stays up', async () => {
+    const db = LegacySoap.create()
+      .configure({ wsdlUrl: WSDL_FILE, endpoint: `${server.url}/echo`, maxResponseBytes: 2048 })
+      .attach();
+    await db.connect();
+    const error = await testTool.rejectionOf(db.call('Echo', { text: 'x'.repeat(4096) }));
+    assert.ok(error instanceof LegacyQuotaError);
+    testMatch.like(error.params, { connection: 'main', op: 'call' });
+    assert.equal(db.isConnected, true);
+    assert.equal((await db.call<EchoResult>('Echo', { text: 'small' })).result.text, 'small');
+    // 0 turns the limit off.
+    const unlimited = LegacySoap.create('unlimited')
+      .configure({ wsdlUrl: WSDL_FILE, endpoint: `${server.url}/echo`, maxResponseBytes: 0 })
+      .attach();
+    await unlimited.connect();
+    const answer = await unlimited.call<EchoResult>('Echo', { text: 'y'.repeat(4096) });
+    assert.equal(answer.result.text.length, 4096);
+    await unlimited.close();
+  });
+
+  test('[3.2.12] a streamed answer is counted as it is read and cut at maxResponseBytes', async () => {
+    const db = LegacySoap.create()
+      .configure({ wsdlUrl: WSDL_FILE, endpoint: `${server.url}/echo`, maxResponseBytes: 2048 })
+      .native({ stream: true })
+      .attach();
+    await db.connect();
+    const error = await testTool.rejectionOf(db.call('Echo', { text: 'x'.repeat(8192) }));
+    assert.ok(error instanceof LegacyQuotaError);
+    testMatch.like(error.params, { connection: 'main', op: 'call' });
+    assert.equal(db.isConnected, true);
+    assert.equal((await db.call<EchoResult>('Echo', { text: 'small' })).result.text, 'small');
+  });
 });
 
 describe('[3.3] config', () => {

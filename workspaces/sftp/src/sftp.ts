@@ -6,6 +6,7 @@ import { DeveloperError, logger, type HookSet } from '@leyyo/core';
 import {
   LegacyAuthenticationError,
   LegacyConflictError,
+  legacyDownloadGuard,
   LegacyNotFoundError,
   LegacyRequestError,
   LegacyTimeoutError,
@@ -112,8 +113,11 @@ export class LegacySftp extends LegacySsh<LegacySftpOptions> implements LegacyFi
    * the channel was gone or did not answer; removed once a new channel opens.
    */
   private readonly _leftovers = new Set<string>();
-  /** What waits on each channel and stops when it closes (`_whileOpen`); one listener a channel. */
-  private readonly _closeWaiters = new WeakMap<SFTPWrapper, Set<() => void>>();
+  /**
+   * What waits on each channel and stops when it closes or fails (`_whileOpen`), with the error of
+   * a failed channel; one listener a channel.
+   */
+  private readonly _closeWaiters = new WeakMap<SFTPWrapper, Set<(e?: unknown) => void>>();
 
   /** The setup of an SFTP connection. */
   static override create(name?: string): LegacySftpSetup {
@@ -216,7 +220,9 @@ export class LegacySftp extends LegacySsh<LegacySftpOptions> implements LegacyFi
 
   /**
    * The content of a file as a stream; the file is opened before it returns, so a missing one
-   * fails here. An error while reading is an error of the stream, as ssh2 gives it.
+   * fails here. An error while reading is an error of the stream, as ssh2 gives it. A stream left
+   * unread longer than `downloadIdleTimeoutMs` (60 seconds by default) is destroyed with
+   * `LegacyTimeoutError`, which closes the remote file handle.
    * @throws {LegacyNotFoundError} for a missing file, and the other error classes of the package.
    * @throws {LegacyRequestError} for an absolute path, a path with `..`, or the root where an item
    * is needed.
@@ -227,7 +233,14 @@ export class LegacySftp extends LegacySsh<LegacySftpOptions> implements LegacyFi
       const handle = await this._call<Buffer>((c) => {
         sftp.open(file.remote, 'r', c);
       });
-      return sftp.createReadStream(file.remote, { handle, autoClose: true });
+      return legacyDownloadGuard.wrap(
+        sftp.createReadStream(file.remote, { handle, autoClose: true }),
+        {
+          connection: this.name,
+          op: 'read-stream',
+          idleTimeoutMs: this.resolved().downloadIdleTimeoutMs,
+        },
+      );
     });
   }
 
@@ -472,15 +485,18 @@ export class LegacySftp extends LegacySsh<LegacySftpOptions> implements LegacyFi
     this._opening ??= this._call<SFTPWrapper>((c) => native.sftp(c))
       .then((sftp) => {
         this._closeWaiters.set(sftp, new Set());
+        // A protocol error of ssh2 (a malformed packet) is emitted on the channel before ssh2
+        // ends it; without a listener the emit throws, ssh2 never fails the pending requests and
+        // they wait for the operation's timeout. So it is logged and fails them at once.
+        sftp.on('error', (e: unknown) => {
+          log.warn('The SFTP channel failed; the next operation opens a new one', e, {
+            connection: this.name,
+          });
+          this._release(sftp, e);
+          sftp.destroy();
+        });
         sftp.on('close', () => {
-          if (this._sftp === sftp) {
-            this._sftp = undefined;
-          }
-          const waiters = this._closeWaiters.get(sftp);
-          this._closeWaiters.delete(sftp);
-          for (const waiter of waiters ?? []) {
-            waiter();
-          }
+          this._release(sftp);
         });
         this._sftp = sftp;
         if (this._leftovers.size > 0) {
@@ -495,9 +511,25 @@ export class LegacySftp extends LegacySsh<LegacySftpOptions> implements LegacyFi
   }
 
   /**
+   * Forgets a channel that closed or failed and stops what waits on it, with the channel's error
+   * when it failed.
+   */
+  private _release(sftp: SFTPWrapper, e?: unknown): void {
+    if (this._sftp === sftp) {
+      this._sftp = undefined;
+    }
+    const waiters = this._closeWaiters.get(sftp);
+    this._closeWaiters.delete(sftp);
+    for (const waiter of waiters ?? []) {
+      waiter(e);
+    }
+  }
+
+  /**
    * Waits for work on the channel, but no longer than the channel is open or `signal` lets it:
    * ssh2 sends nothing for a request on a closed channel and never answers it.
-   * @throws {LegacyUnavailableError} when the channel closes first; the reason of `signal` when it
+   * @throws {LegacyUnavailableError} when the channel closes or fails first (with the channel's
+   * error as its cause); the reason of `signal` when it
    * aborts first.
    */
   private _whileOpen<T>(
@@ -506,11 +538,16 @@ export class LegacySftp extends LegacySsh<LegacySftpOptions> implements LegacyFi
     op: LegacyOperation,
     signal?: AbortSignal,
   ): Promise<T> {
-    let onClose: (() => void) | undefined;
+    let onClose: ((e?: unknown) => void) | undefined;
     let onAbort: (() => void) | undefined;
     const stopped = new Promise<never>((_resolve, reject) => {
-      onClose = (): void => {
-        reject(new LegacyUnavailableError({ connection: this.name, op }));
+      onClose = (e?: unknown): void => {
+        const params = { connection: this.name, op };
+        reject(
+          e === undefined
+            ? new LegacyUnavailableError(params)
+            : LegacyUnavailableError.from(e, params),
+        );
       };
       onAbort = (): void => {
         const reason: unknown = signal?.reason;

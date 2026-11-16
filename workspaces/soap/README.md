@@ -139,6 +139,7 @@ of a Fault and the HTTP `status`; never the body of the answer.
 | `LEGACY_SOAP_PASSWORD_TYPE`      | leyyo.legacy.soap.LegacySoapPasswordType | `text`     |        |         |
 | `LEGACY_SOAP_CONNECT_TIMEOUT_MS` | integer \| undefined                     | (optional) |        |         |
 | `LEGACY_SOAP_TIMEOUT_MS`         | integer \| undefined                     | (optional) |        |         |
+| `LEGACY_SOAP_MAX_RESPONSE_BYTES` | integer \| undefined                     | (optional) |        |         |
 
 Read only when an instance is configured with the config of the driver (on demand); an instance
 named other than `main` reads the same keys with its name after the prefix

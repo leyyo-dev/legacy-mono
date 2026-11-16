@@ -1,6 +1,7 @@
 import {
   connections,
   Injectable,
+  logger,
   type Connection,
   OnBootstrap,
   OnShutdown,
@@ -12,6 +13,8 @@ import { healthChecks, legacies, type LegacyPoolImpl } from './pool.ts';
 
 // The pool with the methods the package uses itself.
 const connectionPool = legacies as LegacyPoolImpl;
+
+const log = logger.named('leyyo.legacy');
 
 /**
  * Puts the legacy connections into the lifecycle: they open at bootstrap and close at shutdown.
@@ -42,11 +45,22 @@ export class LegacyHost {
     await this._attachInfra();
   }
 
-  /** Closes every connection; one that fails to close does not keep the others open. */
+  /**
+   * Closes every connection; one that fails to close is logged as a warning and does not keep the
+   * others open.
+   */
   @OnShutdown()
   async close(): Promise<void> {
     connections.stop('legacy');
-    await Promise.allSettled(connectionPool.list().map((d) => d.close()));
+    await Promise.all(
+      connectionPool.list().map(async (d) => {
+        try {
+          await d.close();
+        } catch (e) {
+          log.warn('A legacy connection failed to close', e, { connection: d.name });
+        }
+      }),
+    );
   }
 
   /**

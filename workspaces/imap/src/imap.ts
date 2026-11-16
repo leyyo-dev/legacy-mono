@@ -1,9 +1,10 @@
-import { finished, pipeline, Transform, type Readable } from 'node:stream';
-import { DeveloperError, logger, type HookSet } from '@leyyo/core';
+import type { Readable } from 'node:stream';
+import { DeveloperError, logger, networkErrors, type HookSet } from '@leyyo/core';
 import {
   LegacyAuthenticationError,
   LegacyBase,
   LegacyConflictError,
+  legacyDownloadGuard,
   LegacyNotFoundError,
   LegacyQuotaError,
   LegacyRequestError,
@@ -66,7 +67,10 @@ export type LegacyImapQuery = SearchObject;
 
 const log = logger.named('leyyo.legacy.imap');
 
-/** imapflow's codes of a connection that is lost, slow or cannot be made. */
+/**
+ * imapflow's own codes of a connection that is lost, slow or cannot be made, and of a proxy that
+ * failed; Node's socket codes come from `networkErrors` of `@leyyo/core`.
+ */
 const NET_CODES: ReadonlySet<string> = new Set([
   'NoConnection',
   'EConnectionClosed',
@@ -79,22 +83,13 @@ const NET_CODES: ReadonlySet<string> = new Set([
   'ETIMEOUT',
   'ProxyError',
   'EPROXY',
-  'ECONNREFUSED',
-  'ECONNRESET',
-  'ECONNABORTED',
-  'ETIMEDOUT',
-  'EHOSTUNREACH',
-  'ENETUNREACH',
-  'ENOTFOUND',
-  'EAI_AGAIN',
-  'EPIPE',
 ]);
+
+/** How long a close waits for the server's answer to LOGOUT before the socket is closed. */
+const LOGOUT_GRACE_MS = 5 * 1000;
 
 /** How long an operation waits for the mailbox lock when the options give no `lockTimeoutMs`. */
 const LOCK_TIMEOUT_MS = 30 * 1000;
-
-/** How long a download may go unread when the options give no `downloadIdleTimeoutMs`. */
-const DOWNLOAD_IDLE_TIMEOUT_MS = 60 * 1000;
 
 /** imapflow's codes of a request it refuses before it reaches the server. */
 const REQUEST_CODES: ReadonlySet<string> = new Set([
@@ -394,10 +389,37 @@ export class LegacyImap extends LegacyBase<ImapFlow, LegacyImapOptions> {
     this._flow = undefined;
     for (const flow of flows) {
       if (flow?.usable === true) {
-        await flow.logout();
+        await this._logout(flow);
       } else {
         flow?.close();
       }
+    }
+  }
+
+  /**
+   * Logs out, but waits for the server no longer than `LOGOUT_GRACE_MS`: a server that went
+   * silent cannot hold the shutdown; its socket is closed.
+   */
+  private async _logout(flow: ImapFlow): Promise<void> {
+    let timer: NodeJS.Timeout | undefined;
+    const graced = new Promise<void>((resolve) => {
+      timer = setTimeout(() => {
+        log.warn('The IMAP server did not answer LOGOUT in time; the connection is closed', {
+          connection: this.name,
+          graceMs: LOGOUT_GRACE_MS,
+        });
+        try {
+          flow.close();
+        } catch (e) {
+          log.warn('The IMAP connection failed to close', e, { connection: this.name });
+        }
+        resolve();
+      }, LOGOUT_GRACE_MS);
+    });
+    try {
+      await Promise.race([flow.logout(), graced]);
+    } finally {
+      clearTimeout(timer);
     }
   }
 
@@ -427,7 +449,12 @@ export class LegacyImap extends LegacyBase<ImapFlow, LegacyImapOptions> {
       }
     }
     const code = typeof error.code === 'string' ? error.code : '';
-    if (NET_CODES.has(code) || code.startsWith('ERR_TLS_') || error.tlsFailed === true) {
+    if (
+      NET_CODES.has(code) ||
+      networkErrors.codes.has(code) ||
+      code.startsWith('ERR_TLS_') ||
+      error.tlsFailed === true
+    ) {
       return LegacyUnavailableError;
     }
     // The server throttled the client: a 429 (2026-11-15); the connection stays up.
@@ -558,37 +585,12 @@ export class LegacyImap extends LegacyBase<ImapFlow, LegacyImapOptions> {
    * `downloadIdleTimeoutMs` is destroyed with `LegacyTimeoutError`.
    */
   private _guarded(content: Readable, release: () => void): Readable {
-    let isReleased = false;
-    const done = (): void => {
-      if (!isReleased) {
-        isReleased = true;
-        release();
-      }
-    };
-    const idleTimeoutMs = this.resolved().downloadIdleTimeoutMs ?? DOWNLOAD_IDLE_TIMEOUT_MS;
-    let timer: NodeJS.Timeout | undefined;
-    // Data passes through it only as fast as the reader takes it, so a stream nobody reads
-    // stands still once its buffers are full.
-    const out = new Transform({
-      transform(chunk: Buffer, _encoding, callback): void {
-        timer?.refresh();
-        callback(null, chunk);
-      },
+    return legacyDownloadGuard.wrap(content, {
+      connection: this.name,
+      op: 'download',
+      idleTimeoutMs: this.resolved().downloadIdleTimeoutMs,
+      release,
     });
-    if (idleTimeoutMs > 0) {
-      timer = setTimeout(() => {
-        out.destroy(
-          new LegacyTimeoutError({ connection: this.name, op: 'download', idleTimeoutMs }),
-        );
-      }, idleTimeoutMs);
-    }
-    finished(content, done);
-    // The pipeline destroys the other side when one fails or is destroyed.
-    pipeline(content, out, () => {
-      clearTimeout(timer);
-      done();
-    });
-    return out;
   }
 
   /**

@@ -3,6 +3,7 @@ import {
   connections,
   DeveloperError,
   logger,
+  networkErrors,
   sourceHookTool,
   sourceSettings,
   type HookSet,
@@ -29,21 +30,6 @@ export type LegacyErrorClass =
   | typeof LegacyQuotaError
   | typeof LegacyRequestError
   | typeof LegacySystemError;
-
-/** Codes of Node's sockets for a server that cannot be reached. */
-const NET_CODES: ReadonlySet<string> = new Set([
-  'ECONNREFUSED',
-  'ECONNRESET',
-  'ECONNABORTED',
-  'ETIMEDOUT',
-  'EHOSTUNREACH',
-  'EHOSTDOWN',
-  'ENETUNREACH',
-  'ENETDOWN',
-  'ENOTFOUND',
-  'EAI_AGAIN',
-  'EPIPE',
-]);
 
 const log = logger.named('leyyo.legacy');
 
@@ -137,6 +123,8 @@ export abstract class LegacyBase<
   private _legacyResolved: O | undefined;
   private _legacyLeyyo: LegacyBaseLeyyo<O> | undefined;
   private _native: N | undefined;
+  /** The connect on its way: a second `connect` joins it, `close` waits for it. */
+  private _legacyConnecting: Promise<void> | undefined;
   /** When the connection opened, epoch milliseconds, for the `closed` hook. */
   private _legacyOpenedAt = 0;
 
@@ -206,7 +194,7 @@ export abstract class LegacyBase<
 
   /**
    * Opens the connection; the lifecycle calls it at bootstrap, after the config is loaded. Does
-   * nothing when it is open.
+   * nothing when it is open; a call while one opens waits for that one.
    * @throws {LegacyUnavailableError} and the other error classes, mapped from the library's error.
    */
   async connect(): Promise<void> {
@@ -215,6 +203,19 @@ export abstract class LegacyBase<
     }
     // A missing or wrong config is the config's error, never one of the legacy system.
     this.resolved();
+    // One open at a time: concurrent calls share it, so the driver never opens two clients.
+    const connecting = (this._legacyConnecting ??= this._legacyConnect());
+    try {
+      await connecting;
+    } finally {
+      if (this._legacyConnecting === connecting) {
+        this._legacyConnecting = undefined;
+      }
+    }
+  }
+
+  /** Opens the client and reports it; the work of one `connect`, however many wait for it. */
+  private async _legacyConnect(): Promise<void> {
     await this.measure('connect', async () => {
       try {
         this._native = await this.open();
@@ -236,10 +237,13 @@ export abstract class LegacyBase<
   }
 
   /**
-   * Closes the connection; the lifecycle calls it at shutdown. Does nothing when it is closed.
+   * Closes the connection; the lifecycle calls it at shutdown. Does nothing when it is closed. A
+   * connect on its way is waited for, and the client it opened is closed.
    * @throws {LegacySystemError} and the other error classes, mapped from the library's error.
    */
   async close(): Promise<void> {
+    // A connect on its way ends first, so the client it opens is closed here, never left open.
+    await this._legacyConnecting?.catch(() => undefined);
     const native = this._native;
     if (native === undefined) {
       return;
@@ -309,9 +313,9 @@ export abstract class LegacyBase<
     return values as unknown as O;
   }
 
-  /** Whether `code` is one of Node's socket codes for a server that cannot be reached. */
+  /** Whether `code` is one of Node's codes for a server that cannot be reached (`networkErrors`). */
   protected isNetworkCode(code: unknown): boolean {
-    return typeof code === 'string' && NET_CODES.has(code);
+    return typeof code === 'string' && networkErrors.codes.has(code);
   }
 
   /**

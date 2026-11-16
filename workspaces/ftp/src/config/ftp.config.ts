@@ -25,6 +25,12 @@ export interface LegacyFtpOptions extends LegacyOptions {
    * (`in`); the login folder when missing. It must exist: the driver never creates it.
    */
   readonly root?: string | undefined;
+  /**
+   * How long a stream of `readStream` may go unread (no data taken by its reader) before it is
+   * destroyed with `LegacyTimeoutError`, which frees the connection for the next operation; 60
+   * seconds when missing, `0` for no limit.
+   */
+  readonly downloadIdleTimeoutMs?: number | undefined;
 }
 
 /**
@@ -51,4 +57,6 @@ export class LegacyFtpConfig implements LegacyFtpOptions {
   @Field('integer | undefined') connectTimeoutMs: number | undefined;
   /** `LEGACY_FTP_TIMEOUT_MS`: how long the server may stay silent in an operation; 30 s when missing. */
   @Field('integer | undefined') timeoutMs: number | undefined;
+  /** `LEGACY_FTP_DOWNLOAD_IDLE_TIMEOUT_MS`: how long a `readStream` may go unread; 60 s when missing, `0` for no limit. */
+  @Field('integer | undefined') downloadIdleTimeoutMs: number | undefined;
 }
