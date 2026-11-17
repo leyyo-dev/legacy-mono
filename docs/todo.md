@@ -15,3 +15,11 @@
   channel, sends no `signal('KILL')`); export a quoting helper (`_quote` is private, near 496);
   `base/src/host.ts` near 34 opens with `Promise.all`, so a failed start can leave connects running
   (audit 3, 3.3, 4.3, 1.8).
+
+## Docs out of date (user, 2026-11-17)
+
+Found while writing `docs/use-cases.md`; the code is right, the docs follow it.
+
+- [5][mid] `docs/design.md` says "There is no memory implementation" (every driver has a memory
+  double) and shows only `create(name).configure(...).attach()` (static `configure` / `named` exist,
+  and `.attach()` is optional).
