@@ -47,26 +47,26 @@ export interface LegacyImapOptions extends LegacyOptions {
 @Config(LEGACY_IMAP_CONFIG, { prefix: 'LEGACY_IMAP', onDemand: true })
 export class LegacyImapConfig implements LegacyImapOptions {
   /** `LEGACY_IMAP_HOST`: the server. */
-  @Field('text') @Sealed() host!: string;
+  @Field('leyyo.core.PlainText') @Sealed() host!: string;
   /** `LEGACY_IMAP_PORT`: the port; `993` with `secure`, `143` without it, when missing. */
-  @Field('integer | undefined') @Sealed() port: number | undefined;
+  @Field('leyyo.core.Integer | undefined') @Sealed() port: number | undefined;
   /** `LEGACY_IMAP_SECURE`: whether the connection is TLS from the start; `true` when missing. */
   @Field('boolean | undefined') @Sealed() secure: boolean | undefined;
   /** `LEGACY_IMAP_USER`: the user to log in as. */
-  @Field('text') @Sealed() user!: string;
+  @Field('leyyo.core.PlainText') @Sealed() user!: string;
   /** `LEGACY_IMAP_PASSWORD`: the password of the user. */
-  @Field('text | undefined') @Secret() @Sealed() password: string | undefined;
+  @Field('leyyo.core.PlainText | undefined') @Secret() @Sealed() password: string | undefined;
   /** `LEGACY_IMAP_ACCESS_TOKEN`: an OAuth2 access token instead of the password. */
-  @Field('text | undefined') @Secret() @Sealed() accessToken: string | undefined;
+  @Field('leyyo.core.PlainText | undefined') @Secret() @Sealed() accessToken: string | undefined;
   /** `LEGACY_IMAP_CONNECT_TIMEOUT_MS`: how long connecting may take; 90 seconds (imapflow's) when missing. */
-  @Field('integer | undefined') connectTimeoutMs: number | undefined;
+  @Field('leyyo.core.Integer | undefined') connectTimeoutMs: number | undefined;
   /**
    * `LEGACY_IMAP_TIMEOUT_MS`: how long the server may stay silent before the connection is given
    * up; 5 minutes (imapflow's) when missing.
    */
-  @Field('integer | undefined') timeoutMs: number | undefined;
+  @Field('leyyo.core.Integer | undefined') timeoutMs: number | undefined;
   /** `LEGACY_IMAP_LOCK_TIMEOUT_MS`: how long the mailbox lock is waited for; 30 s when missing, `0` for no limit. */
-  @Field('integer | undefined') lockTimeoutMs: number | undefined;
+  @Field('leyyo.core.Integer | undefined') lockTimeoutMs: number | undefined;
   /** `LEGACY_IMAP_DOWNLOAD_IDLE_TIMEOUT_MS`: how long a download may go unread; 60 s when missing, `0` for no limit. */
-  @Field('integer | undefined') downloadIdleTimeoutMs: number | undefined;
+  @Field('leyyo.core.Integer | undefined') downloadIdleTimeoutMs: number | undefined;
 }

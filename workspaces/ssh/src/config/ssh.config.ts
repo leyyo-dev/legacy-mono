@@ -71,29 +71,29 @@ export interface LegacySshOptions extends LegacyOptions {
  */
 export class LegacySshCommonConfig implements LegacySshOptions {
   /** The server: a host name or an IP address. */
-  @Field('text') @Sealed() host!: string;
+  @Field('leyyo.core.PlainText') @Sealed() host!: string;
   /** The port of the server. */
-  @Field('integer') @Sealed() port = 22;
+  @Field('leyyo.core.Integer') @Sealed() port = 22;
   /** The user to log in as. */
-  @Field('text') @Sealed() user!: string;
+  @Field('leyyo.core.PlainText') @Sealed() user!: string;
   /** The password of the user. */
-  @Field('text | undefined') @Secret() @Sealed() password: string | undefined;
+  @Field('leyyo.core.PlainText | undefined') @Secret() @Sealed() password: string | undefined;
   /** The private key of the user, its text. */
-  @Field('text | undefined') @Secret() @Sealed() privateKey: string | undefined;
+  @Field('leyyo.core.PlainText | undefined') @Secret() @Sealed() privateKey: string | undefined;
   /** The passphrase of an encrypted private key. */
-  @Field('text | undefined') @Secret() @Sealed() passphrase: string | undefined;
+  @Field('leyyo.core.PlainText | undefined') @Secret() @Sealed() passphrase: string | undefined;
   /** The SHA-256 fingerprint of the server's host key (`SHA256:...`); required. */
-  @Field('text | undefined') @Sealed() hostFingerprint: string | undefined;
+  @Field('leyyo.core.PlainText | undefined') @Sealed() hostFingerprint: string | undefined;
   /** Whether any host key is taken without `hostFingerprint`; only on a developer machine. */
   @Field('boolean | undefined') @Sealed() isHostKeyUnchecked: boolean | undefined;
   /** How long connecting may take; 20 seconds (ssh2's) when missing, `0` for no limit. */
-  @Field('integer | undefined') connectTimeoutMs: number | undefined;
+  @Field('leyyo.core.Integer | undefined') connectTimeoutMs: number | undefined;
   /** How long one operation may take; 5 minutes when missing, `0` for no limit. */
-  @Field('integer | undefined') timeoutMs: number | undefined;
+  @Field('leyyo.core.Integer | undefined') timeoutMs: number | undefined;
   /** How often a keepalive is sent; 15 seconds when missing, `0` turns keepalive off. */
-  @Field('integer | undefined') keepaliveIntervalMs: number | undefined;
+  @Field('leyyo.core.Integer | undefined') keepaliveIntervalMs: number | undefined;
   /** How many unanswered keepalives drop the connection; 3 when missing. */
-  @Field('integer | undefined') keepaliveCountMax: number | undefined;
+  @Field('leyyo.core.Integer | undefined') keepaliveCountMax: number | undefined;
 }
 
 /**

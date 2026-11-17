@@ -41,22 +41,22 @@ export interface LegacyFtpOptions extends LegacyOptions {
 @Config(LEGACY_FTP_CONFIG, { prefix: 'LEGACY_FTP', onDemand: true })
 export class LegacyFtpConfig implements LegacyFtpOptions {
   /** `LEGACY_FTP_HOST`: the server's host name or address. */
-  @Field('text') @Sealed() host!: string;
+  @Field('leyyo.core.PlainText') @Sealed() host!: string;
   /** `LEGACY_FTP_PORT`: the control port; `21` (`990` for implicit FTPS) when missing. */
-  @Field('integer | undefined') @Sealed() port: number | undefined;
+  @Field('leyyo.core.Integer | undefined') @Sealed() port: number | undefined;
   /** `LEGACY_FTP_USER`: the user; `anonymous` when missing. */
-  @Field('text | undefined') @Sealed() user: string | undefined;
+  @Field('leyyo.core.PlainText | undefined') @Sealed() user: string | undefined;
   /** `LEGACY_FTP_PASSWORD`: the password of the user. */
-  @Field('text | undefined') @Secret() @Sealed() password: string | undefined;
+  @Field('leyyo.core.PlainText | undefined') @Secret() @Sealed() password: string | undefined;
   /** `LEGACY_FTP_SECURITY`: `none` (the default), `explicit` or `implicit`. */
   @Field('leyyo.legacy.ftp.LegacyFtpSecurity | undefined') @Sealed() security:
     LegacyFtpSecurity | undefined;
   /** `LEGACY_FTP_ROOT`: the folder every path is relative to; the login folder when missing. */
-  @Field('text | undefined') @Sealed() root: string | undefined;
+  @Field('leyyo.core.PlainText | undefined') @Sealed() root: string | undefined;
   /** `LEGACY_FTP_CONNECT_TIMEOUT_MS`: how long connecting and logging in may take. */
-  @Field('integer | undefined') connectTimeoutMs: number | undefined;
+  @Field('leyyo.core.Integer | undefined') connectTimeoutMs: number | undefined;
   /** `LEGACY_FTP_TIMEOUT_MS`: how long the server may stay silent in an operation; 30 s when missing. */
-  @Field('integer | undefined') timeoutMs: number | undefined;
+  @Field('leyyo.core.Integer | undefined') timeoutMs: number | undefined;
   /** `LEGACY_FTP_DOWNLOAD_IDLE_TIMEOUT_MS`: how long a `readStream` may go unread; 60 s when missing, `0` for no limit. */
-  @Field('integer | undefined') downloadIdleTimeoutMs: number | undefined;
+  @Field('leyyo.core.Integer | undefined') downloadIdleTimeoutMs: number | undefined;
 }
