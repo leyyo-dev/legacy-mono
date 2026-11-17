@@ -6,3 +6,12 @@
   with code 1), not on OpenLDAP or Active Directory, and StartTLS never on a server; IMAP's
   STARTTLS and XOAUTH2 not on a server; FTP's implicit FTPS not on a server; SOAP only on its
   in-process server.
+- [3][low] IMAP's own **`NET_CODES`** (`imap/src/imap.ts`) gives way to `network-errors.ts` of
+  `@leyyo/core` (audit of 2026-11-15, section 7).
+
+## From the notes (user, 2026-11-17)
+
+- [4][low] ssh: a timed-out exec keeps running on the server (`ssh/src/ssh.ts` near 578 closes the
+  channel, sends no `signal('KILL')`); export a quoting helper (`_quote` is private, near 496);
+  `base/src/host.ts` near 34 opens with `Promise.all`, so a failed start can leave connects running
+  (audit 3, 3.3, 4.3, 1.8).
