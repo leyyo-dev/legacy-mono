@@ -13,7 +13,7 @@ import { legacies, type LegacyPoolImpl } from './pool.ts';
 // The pool with the methods the package uses itself.
 const connectionPool = legacies as LegacyPoolImpl;
 
-const log = logger.named('leyyo.legacy');
+const log = logger.named('leyyo.legacy.LegacyHost');
 
 /**
  * Puts the legacy connections into the lifecycle: they open at bootstrap and close at shutdown.

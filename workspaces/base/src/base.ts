@@ -31,7 +31,7 @@ export type LegacyErrorClass =
   | typeof LegacyRequestError
   | typeof LegacySystemError;
 
-const log = logger.named('leyyo.legacy');
+const log = logger.named('leyyo.legacy.LegacyBase');
 
 /** The error classes of the package: the answers of a legacy system, or its absence. */
 const OWN_CLASSES: readonly LegacyErrorClass[] = [
@@ -327,7 +327,10 @@ export abstract class LegacyBase<
     const given = native as Readonly<Record<string, unknown>>;
     for (const key of owned) {
       if (given[key] !== undefined) {
-        log.warn(`${key} of .native(...) is overridden by the options`, { connection: this.name });
+        log.warn(`${key} of .native(...) is overridden by the options`, {
+          connection: this.name,
+          driver: this.tech,
+        });
       }
     }
   }

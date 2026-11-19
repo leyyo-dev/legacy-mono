@@ -101,7 +101,7 @@ export class LegacySoapSetup extends LegacySetup<
   LegacySoapNative
 > {}
 
-const log = logger.named('leyyo.legacy.soap');
+const log = logger.named('leyyo.legacy.LegacySoap');
 
 /** The keys of `.native(...)` the driver sets itself. */
 const OWN_KEYS = ['endpoint', 'httpClient'] as const;

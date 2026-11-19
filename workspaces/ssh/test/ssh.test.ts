@@ -310,7 +310,7 @@ describe('[3] fake SSH server', () => {
         ssh.native.emit('error', failure);
         assert.deepEqual(
           warned.filter((i) => i[1] === failure),
-          [['The SSH connection failed', failure, { connection: 'failed' }]],
+          [['The SSH connection failed', failure, { connection: 'failed', driver: 'ssh' }]],
         );
         // ssh2 ends the connection after such an error.
         ssh.native.end();

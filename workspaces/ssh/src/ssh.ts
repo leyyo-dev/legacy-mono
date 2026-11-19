@@ -62,7 +62,7 @@ export interface LegacySshExecResult {
   readonly signal?: string | undefined;
 }
 
-const log = logger.named('leyyo.legacy.ssh');
+const log = logger.named('leyyo.legacy.LegacySsh');
 
 /** The keys of ssh2's `ConnectConfig` that the options of the connection set. */
 const OWN_KEYS = [
@@ -183,7 +183,7 @@ export class LegacySsh<O extends LegacySshOptions = LegacySshOptions> extends Le
     // which the drop warning cannot give); a close of ours is no failure.
     client.on('error', (e: unknown) => {
       if (this._isReady && !this._isClosing) {
-        log.warn('The SSH connection failed', e, { connection: this.name });
+        log.warn('The SSH connection failed', e, { connection: this.name, driver: this.tech });
       }
     });
     client.on('close', () => {
@@ -193,6 +193,7 @@ export class LegacySsh<O extends LegacySshOptions = LegacySshOptions> extends Le
       if (wasReady && !this._isClosing) {
         log.warn('The SSH connection dropped; the next operation connects again', {
           connection: this.name,
+          driver: this.tech,
         });
       }
     });
@@ -229,6 +230,7 @@ export class LegacySsh<O extends LegacySshOptions = LegacySshOptions> extends Le
       const timer = setTimeout(() => {
         log.warn('The SSH server did not close the connection in time; it is destroyed', {
           connection: this.name,
+          driver: this.tech,
           graceMs: CLOSE_GRACE_MS,
         });
         this._destroy(native);
@@ -464,6 +466,7 @@ export class LegacySsh<O extends LegacySshOptions = LegacySshOptions> extends Le
         this._hasWarnedHost = true;
         log.warn('The host key of the SSH server is not verified (isHostKeyUnchecked)', {
           connection: this.name,
+          driver: this.tech,
           fingerprint: seen,
         });
       }

@@ -47,7 +47,7 @@ export class LegacyFtpSetup extends LegacySetup<
   LegacyFtpNative
 > {}
 
-const log = logger.named('leyyo.legacy.ftp');
+const log = logger.named('leyyo.legacy.LegacyFtp');
 
 /** The error classes of the FTP reply codes. */
 const CODES: Readonly<Partial<Record<number, LegacyErrorClass>>> = {

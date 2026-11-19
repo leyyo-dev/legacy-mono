@@ -41,7 +41,7 @@ type Stats = Ssh2.Stats;
 
 const { STATUS_CODE } = ssh2.utils.sftp;
 
-const log = logger.named('leyyo.legacy.sftp');
+const log = logger.named('leyyo.legacy.LegacySftp');
 
 /**
  * How many temporary files of failed writes a connection keeps to remove after it connects again;

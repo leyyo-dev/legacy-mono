@@ -65,7 +65,7 @@ export type LegacyImapMailbox = ListResponse;
 /** A search of `search`: imapflow's search object (`{ seen: false, from: 'a@b.c', since }`). */
 export type LegacyImapQuery = SearchObject;
 
-const log = logger.named('leyyo.legacy.imap');
+const log = logger.named('leyyo.legacy.LegacyImap');
 
 /**
  * imapflow's own codes of a connection that is lost, slow or cannot be made, and of a proxy that
