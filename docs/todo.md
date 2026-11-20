@@ -23,3 +23,10 @@ Found while writing `docs/use-cases.md`; the code is right, the docs follow it.
 - [5][mid] `docs/design.md` says "There is no memory implementation" (every driver has a memory
   double) and shows only `create(name).configure(...).attach()` (static `configure` / `named` exist,
   and `.attach()` is optional).
+
+## Flaky tests (user, 2026-11-20)
+
+- [6][mid] Make sftp test `[3.2.9]` (a write on a server that went silent times out) stable: it
+  fails about 1 run in 3 (2 of 5 on 2026-11-20) at `workspaces/sftp/test/sftp.test.ts` near 375,
+  where the write's rejection is not a `LegacyTimeoutError`; the `timeoutMs: 300` and
+  `keepaliveIntervalMs: 100` race with `dead.freeze()`. Find what it rejects with instead.
