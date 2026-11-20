@@ -17,7 +17,7 @@ a CI runs needs it.
 
 English, JSDoc on every export, `.ts` extensions in relative imports, `import type`, full
 strictness, no `any`, standard TC39 decorators, `@leyyo/core` imported first. FQNs come from each
-package's `src/fqn.ts` (`FQN.of('X')`, prefix `leyyo.legacy`), made with `leyyo g fqn leyyo.legacy -w base`.
+package's `src/namespace.ts` (`FQN.of('X')`, prefix `leyyo.legacy`), made with `leyyo g fqn leyyo.legacy -w base`.
 
 - Legacy systems are data sources (the leyyo `dsr` rule): a driver `Legacy{Driver}` extends
   `LegacyBase`, its setup `LegacySetup` (`.configure(...)`, `.native(...)`, `.attach()`); its config
