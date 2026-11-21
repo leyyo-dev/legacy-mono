@@ -40,8 +40,11 @@ Decided 2026-11-08.
   `stat`, `exists`, `read`, `readStream`, `write`, `rename`, `remove`, `mkdir`, `rmdir`), with
   `LegacyFileEntry` and the literal `LegacyFileType`, so code moves between them. Paths are POSIX
   paths relative to the connection's `root`, which the driver never creates.
-- There is no memory implementation (`prv.6.8`): the systems share nothing a fake could stand in
-  for; each driver's tests run an in-process server where its library has one.
+- Every driver has a memory double under its `/testing` entry (`prv.6.8`, `prv.6.11`):
+  `LegacySshMemory`, `LegacySftpMemory`, `LegacyFtpMemory`, `LegacyLdapMemory`, `LegacySoapMemory`,
+  `LegacyImapMemory`, and `LegacyFilesMemory` of the base for code that takes `LegacyFiles`. The
+  systems share nothing one fake could stand in for, so each double covers its own driver; the
+  drivers' own tests also run an in-process server where the library has one.
 
 ## Decisions
 
