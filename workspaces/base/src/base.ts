@@ -327,7 +327,8 @@ export abstract class LegacyBase<
     const given = native as Readonly<Record<string, unknown>>;
     for (const key of owned) {
       if (given[key] !== undefined) {
-        log.warn(`${key} of .native(...) is overridden by the options`, {
+        log.warn('an option of .native(...) is overridden by the options', {
+          option: key,
           connection: this.name,
           driver: this.tech,
         });
