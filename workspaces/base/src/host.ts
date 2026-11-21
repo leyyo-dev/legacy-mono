@@ -8,10 +8,9 @@ import {
   OnShutdown,
 } from '@leyyo/core';
 import { LegacyUnavailableError } from './legacy-unavailable.error.ts';
-import { legacies, type LegacyPoolImpl } from './pool.ts';
+import { legacies } from './pool.ts';
 
 // The pool with the methods the package uses itself.
-const connectionPool = legacies as LegacyPoolImpl;
 
 const log = logger.named('leyyo.legacy.LegacyHost');
 
@@ -30,9 +29,9 @@ export class LegacyHost {
    */
   @OnBootstrap()
   async connect(): Promise<void> {
-    connectionPool.verify();
+    legacies.$leyyo.verify();
     await Promise.all(
-      connectionPool.list().map((d) =>
+      legacies.list().map((d) =>
         connections.open({
           area: 'legacy',
           name: d.name,
@@ -53,7 +52,7 @@ export class LegacyHost {
   async close(): Promise<void> {
     connections.stop('legacy');
     await Promise.all(
-      connectionPool.list().map(async (d) => {
+      legacies.list().map(async (d) => {
         try {
           await d.close();
         } catch (e) {
@@ -65,7 +64,7 @@ export class LegacyHost {
 
   /** A check per connection in `healthChecks` of `@leyyo/core`, once per process. */
   private _registerChecks(): void {
-    for (const connection of connectionPool.list()) {
+    for (const connection of legacies.list()) {
       const name = `legacy-${connection.name}`;
       if (!healthChecks.has(name)) {
         healthChecks.register({

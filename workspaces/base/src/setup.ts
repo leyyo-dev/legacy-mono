@@ -11,10 +11,9 @@ import {
 } from '@leyyo/core';
 import { LEGACY_DEFAULT_NAME, type LegacyBase, type LegacySettings } from './base.ts';
 import type { LegacyHook } from './hooks.ts';
-import { legacies, type LegacyPoolImpl } from './pool.ts';
+import { legacies } from './pool.ts';
 
 // The pool with the methods the package uses itself.
-const connectionPool = legacies as LegacyPoolImpl;
 
 /**
  * Creates a legacy connection from where its settings come from, its name, `.native(...)` and its
@@ -76,7 +75,7 @@ export class LegacySetup<D extends LegacyBase, O extends object, C extends objec
       owner: '@leyyo/legacy',
       skipCreator: true,
     });
-    connectionPool.track(this);
+    legacies.$leyyo.track(this);
   }
 
   /**
@@ -151,7 +150,7 @@ export class LegacySetup<D extends LegacyBase, O extends object, C extends objec
       owner: '@leyyo/legacy',
     });
     const connection = this._build();
-    connectionPool.add(this, connection);
+    legacies.$leyyo.add(this, connection);
     return connection;
   }
 
@@ -164,7 +163,7 @@ export class LegacySetup<D extends LegacyBase, O extends object, C extends objec
       build: () => {
         this._assertOpen();
         const connection = this._build();
-        connectionPool.untrack(this);
+        legacies.$leyyo.untrack(this);
         return connection;
       },
     };
