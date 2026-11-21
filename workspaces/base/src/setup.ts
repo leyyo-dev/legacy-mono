@@ -1,12 +1,13 @@
 import {
   attachGuard,
+  type ConfigClass,
+  type ConfigRef,
   connections,
   DeveloperError,
   HookSet,
-  sourceSettings,
-  type ConfigClass,
-  type ConfigRef,
   type HookTransport,
+  setupChecks,
+  sourceSettings,
   type TransportHookOptions,
 } from '@leyyo/core';
 import { LEGACY_DEFAULT_NAME, type LegacyBase, type LegacySettings } from './base.ts';
@@ -35,7 +36,7 @@ export interface LegacySetupLeyyo<D extends LegacyBase> {
    * Creates the connection without adding it to the pool, for a package that owns it: no
    * `attachGuard`, no name in `legacies`; the package opens and closes it.
    * @throws {DeveloperError} `leyyo.legacy.missing-options`, `leyyo.legacy.no-config`,
-   * `leyyo.legacy.attached`.
+   * `leyyo.core.setup.attached`.
    */
   build(): D;
 }
@@ -83,7 +84,7 @@ export class LegacySetup<D extends LegacyBase, O extends object, C extends objec
    * at bootstrap from the environment and the config files: the FQN token (`LEGACY_SFTP_CONFIG`),
    * the config class, or an arrow returning it. A connection named other than `main` reads
    * `<PREFIX>_<NAME>_*` (`LEGACY_SFTP_FILES_HOST`).
-   * @throws {DeveloperError} `leyyo.legacy.repeated-option`, `leyyo.legacy.attached`.
+   * @throws {DeveloperError} `leyyo.core.setup.repeated-option`, `leyyo.core.setup.attached`.
    */
   configure(value: O | ConfigRef<C>): this {
     this._assertOpen();
@@ -95,7 +96,7 @@ export class LegacySetup<D extends LegacyBase, O extends object, C extends objec
   /**
    * The library's own options, which no environment variable carries (TLS objects, credential objects,
    * timeouts of the client). Leyyo's own settings win over them; the driver says which.
-   * @throws {DeveloperError} `leyyo.legacy.repeated-option`, `leyyo.legacy.attached`.
+   * @throws {DeveloperError} `leyyo.core.setup.repeated-option`, `leyyo.core.setup.attached`.
    */
   native(options: L): this {
     this._assertOpen();
@@ -108,7 +109,7 @@ export class LegacySetup<D extends LegacyBase, O extends object, C extends objec
    * Makes the connection optional: the application starts without it. When it cannot open, it is
    * logged once as down and tried again in the background; its operations fail at once with
    * `LegacyUnavailableError` until it is back. Every connection is required otherwise.
-   * @throws {DeveloperError} `leyyo.legacy.repeated-option`, `leyyo.legacy.attached`.
+   * @throws {DeveloperError} `leyyo.core.setup.repeated-option`, `leyyo.core.setup.attached`.
    */
   optional(): this {
     this._assertOpen();
@@ -124,7 +125,7 @@ export class LegacySetup<D extends LegacyBase, O extends object, C extends objec
    * method that may be called several times; each call adds a hook. A connection with hooks of its
    * own sends its events only to them, not to the defaults (`sourceHooks.hook` of `@leyyo/core`,
    * `legacies.hook`), unless a default was attached with `override`. Only the application attaches.
-   * @throws {DeveloperError} `leyyo.legacy.attached`, `leyyo.core.pool.attach-in-construction`,
+   * @throws {DeveloperError} `leyyo.core.setup.attached`, `leyyo.core.pool.attach-in-construction`,
    * `leyyo.core.pool.attach-from-package`.
    */
   hook(value: LegacyHook | HookTransport, options?: TransportHookOptions): this {
@@ -139,7 +140,7 @@ export class LegacySetup<D extends LegacyBase, O extends object, C extends objec
    * Creates the connection and adds it to the pool; it opens at bootstrap.
    * @throws {DeveloperError} `leyyo.core.pool.attach-in-construction`,
    * `leyyo.core.pool.attach-from-package` (`attachGuard`), `leyyo.legacy.missing-options` without
-   * `.configure(...)`, `leyyo.legacy.no-config`, `leyyo.legacy.attached`,
+   * `.configure(...)`, `leyyo.legacy.no-config`, `leyyo.core.setup.attached`,
    * `leyyo.legacy.duplicate-name` and the checks of the connection.
    */
   attach(): D {
@@ -195,29 +196,10 @@ export class LegacySetup<D extends LegacyBase, O extends object, C extends objec
   }
 
   private _assertOnce(value: unknown, method: string): void {
-    if (value !== undefined) {
-      throw new DeveloperError(
-        'leyyo.legacy.repeated-option',
-        `.${method}() can be called once on a legacy setup`,
-        {
-          method,
-          hint: 'A second call would silently replace what the first one gave.',
-          fix: `Call .${method}(...) once, with everything it takes.`,
-        },
-      );
-    }
+    setupChecks.once(value, method, { area: 'legacy', name: this._name, className: 'LegacyFtp' });
   }
 
   private _assertOpen(): void {
-    if (this._isUsed) {
-      throw new DeveloperError(
-        'leyyo.legacy.attached',
-        'This legacy setup is already attached; create a new one',
-        {
-          hint: 'A setup builds one connection; changing it after the build would not reach the connection.',
-          fix: "Create a new setup for another connection: LegacyFtp.named('other').configure({ ... }).attach().",
-        },
-      );
-    }
+    setupChecks.open(this._isUsed, { area: 'legacy', name: this._name, className: 'LegacyFtp' });
   }
 }
