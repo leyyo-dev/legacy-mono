@@ -20,6 +20,13 @@
 <!-- banner:end -->
 <!-- prettier-ignore-end -->
 
+🟩 leyyo
+🟩 monorepo
+
+🟦 typescript
+
+🟥 x-monorepo
+
 # @leyyo/legacy-mono
 
 Legacy systems of the Leyyo platform for Node.js: SFTP, SSH, FTP, LDAP, SOAP and IMAP connections for the DI layer

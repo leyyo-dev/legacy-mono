@@ -14,6 +14,13 @@
 <!-- banner:end -->
 <!-- prettier-ignore-end -->
 
+🟩 leyyo
+
+🟦 typescript
+
+🟥 x-be-component
+🟥 x-mr-child
+
 # @leyyo/legacy
 
 The base of the Leyyo platform's connections to legacy systems: SFTP, SSH, FTP, LDAP, SOAP and
