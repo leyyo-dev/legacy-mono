@@ -37,7 +37,7 @@ export class LegacyHost {
           area: 'legacy',
           name: d.name,
           open: () => d.connect(),
-          probe: () => (d.isConnected ? d.ping() : d.connect()),
+          probe: () => connections.probe(d),
           unavailable: () => new LegacyUnavailableError({ connection: d.name, op: 'down' }),
         }),
       ),
