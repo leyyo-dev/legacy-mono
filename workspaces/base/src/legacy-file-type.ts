@@ -1,4 +1,4 @@
-// samet-define:literal
+// leyyo-define:literal
 const ITEMS = ['file', 'directory', 'symlink', 'other'] as const;
 /** What an entry of a remote folder is. */
 export type LegacyFileType = (typeof ITEMS)[number];

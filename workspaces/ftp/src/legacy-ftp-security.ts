@@ -1,4 +1,4 @@
-// samet-define:literal
+// leyyo-define:literal
 const ITEMS = ['none', 'explicit', 'implicit'] as const;
 /**
  * The TLS of an FTP connection: none (plain FTP), explicit FTPS (`AUTH TLS` on the plain port) or
