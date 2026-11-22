@@ -42,7 +42,7 @@ Workspaces (each versions on its own):
 - `workspaces/imap`: `@leyyo/legacy-imap`, read and move the messages of a mailbox (`imapflow`).
 
 The design and its decisions are in `docs/design.md`, the later
-phases in `docs/todo.md`.
+phases in `docs/todo.md` of leyyo/common-mono.
 
 ## Commands
 
