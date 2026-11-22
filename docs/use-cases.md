@@ -42,6 +42,8 @@ the systems have nothing in common to put there. A driver runs each operation th
 ...)`, which checks the connection, maps the errors and measures it with a fixed operation word,
 never a path, a command or a filter.
 
+**legacy-u7**
+
 ## One file interface for SFTP and FTP (2026-11-08)
 
 **Situation.** A partner moves its file drop from FTPS to SFTP. The import code was written
@@ -71,6 +73,8 @@ for (const entry of await files.list('incoming')) {
 - `canOverwrite: false` turns an existing file into a `LegacyConflictError` instead of a silent
   replace.
 
+**legacy-u8**
+
 ## SSH with a pinned host key (2026-11-08)
 
 **Situation.** A service runs a script on a batch server over SSH. Most examples set the client
@@ -97,6 +101,8 @@ const { stdout, code } = await ssh.exec('ls -1 /data/out');
 - Every command runs on a channel of its own and is bounded by `timeoutMs`; keepalives drop a
   silent server.
 
+**legacy-u9**
+
 ## LDAP: a service bind and user checks that do not disturb it (2026-11-08)
 
 **Situation.** An application searches the directory as a service account and checks users'
@@ -120,6 +126,8 @@ const isValid = user !== undefined && (await ldap.authenticate(user.dn, password
 - An empty password is refused before it reaches the server, so it never counts as an anonymous
   bind.
 
+**legacy-u10**
+
 ## SOAP calls by operation name (2026-11-08)
 
 **Situation.** A service calls a government web service described by a WSDL. Faults, HTTP
@@ -137,6 +145,8 @@ fault a `LegacySystemError`, a status or a network error one of the other classe
 
 - Faults land in the same error classes as every other legacy system.
 - `timeoutMs` (60 s) bounds every call, and the WSDL read uses the same limit by default.
+
+**legacy-u11**
 
 ## A test double for every driver (2026-11-08)
 
@@ -161,6 +171,8 @@ kps.fault('Sorgula', { code: 'soap:Client', text: 'Invalid TCKN' }); // LegacyRe
 - Service tests run with no socket and no container.
 - The double maps faults and limits as the driver does, so error paths are tested too.
 
+**legacy-u12**
+
 ## Waits that never last forever (2026-11-15)
 
 **Situation.** A legacy server goes silent mid-transfer. Without a limit, the job waits forever and
@@ -179,9 +191,13 @@ turns it off.
 - A busy or throttled answer is a `LegacyQuotaError` (429), never a 503, so it does not mark the
   connection down; only `LegacyUnavailableError` does.
 
+**legacy-u13**
+
 ## Systems not yet tried on real servers (todo [2], `acc`)
 
 LDAP has run on lldap only, not on OpenLDAP or Active Directory, and StartTLS never on a server;
 IMAP's STARTTLS and XOAUTH2 and FTP's implicit FTPS have not run on a server; SOAP only on its
 in-process server. The drivers are built and tested in process; these runs wait for an account
 or a server.
+
+**legacy-u14**

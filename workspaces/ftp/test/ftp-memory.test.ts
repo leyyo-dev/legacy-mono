@@ -16,8 +16,8 @@ afterEach(() => {
   legacies.$testReset();
 });
 
-describe('[5.1] FTP in memory', () => {
-  test('[5.1.1] is a LegacyFtp of the pool; its files work like the driver, kept in files', async () => {
+describe('FTP in memory', () => {
+  test('[legacy-t44] is a LegacyFtp of the pool; its files work like the driver, kept in files', async () => {
     const memory = LegacyFtpMemory.create('reports').configure({ host: 'memory' }).attach();
     const ftp = legacies.get(LegacyFtp, 'reports');
     assert.equal(ftp, memory);
@@ -50,7 +50,7 @@ describe('[5.1] FTP in memory', () => {
     assert.equal(await ftp.exists('ready.txt'), true);
   });
 
-  test('[5.1.2] the errors of the driver: request, not found, conflict', async () => {
+  test('[legacy-t45] the errors of the driver: request, not found, conflict', async () => {
     const ftp = LegacyFtpMemory.create().configure({ host: 'memory' }).attach();
     await ftp.connect();
     await ftp.write('a.txt', 'a');

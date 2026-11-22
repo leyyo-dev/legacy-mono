@@ -32,8 +32,8 @@ function render(infra: RecordingInfra): string {
   return [...values].map(([key, value]) => `${key} ${String(value)}`).join('\n');
 }
 
-describe('[7.1] metrics', () => {
-  test('[7.1.1] operations are counted by result and timed, labelled by connection and op', async () => {
+describe('metrics', () => {
+  test('[legacy-t39] operations are counted by result and timed, labelled by connection and op', async () => {
     config.load({ sources: [testTool.source()] });
     const infra = testTool.infra();
     const db = FakeLegacy.create('main').configure({}).attach();

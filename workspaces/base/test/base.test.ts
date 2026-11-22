@@ -18,8 +18,8 @@ afterEach(() => {
   legacies.$testReset();
 });
 
-describe('[3.1] pool', () => {
-  test('[3.1.3] gets a connection typed by its class, and checks the class', () => {
+describe('pool', () => {
+  test('[legacy-t15] gets a connection typed by its class, and checks the class', () => {
     const main = FakeLegacy.create().configure({}).attach();
     assert.equal(legacies.get(FakeLegacy), main);
     assert.equal(
@@ -29,8 +29,8 @@ describe('[3.1] pool', () => {
   });
 });
 
-describe('[3.2] setup', () => {
-  test('[3.2.2] .configure() is called once and is required', () => {
+describe('setup', () => {
+  test('[legacy-t16] .configure() is called once and is required', () => {
     assert.equal(
       testTool.codeOf(() => FakeLegacy.create('a').configure({}).configure({})),
       'leyyo.core.setup.repeated-option',
@@ -41,15 +41,15 @@ describe('[3.2] setup', () => {
     );
   });
 
-  test('[3.2.4] the options are read when the connection opens', async () => {
+  test('[legacy-t17] the options are read when the connection opens', async () => {
     const legacy = FakeLegacy.create().configure({ timeoutMs: 5 }).attach();
     await legacy.connect();
     testMatch.same(legacy.options, { timeoutMs: 5 });
   });
 });
 
-describe('[3.3] host', () => {
-  test('[3.3.3] a connection that cannot open stops the bootstrap with a mapped error', async () => {
+describe('host', () => {
+  test('[legacy-t18] a connection that cannot open stops the bootstrap with a mapped error', async () => {
     const legacy = FakeLegacy.create('broken').configure({}).attach();
     legacy.failOpen = fakeLibraryError('other', 'refused');
     const error = await testTool.rejectionOf(new LegacyHost().connect());
@@ -60,7 +60,7 @@ describe('[3.3] host', () => {
     });
   });
 
-  test('[3.3.4] a connection that fails to close is logged as a warning; the others still close', async () => {
+  test('[legacy-t19] a connection that fails to close is logged as a warning; the others still close', async () => {
     const warned: unknown[][] = [];
     // `warn` is a getter of every logger; it answers a recorder for the test.
     const loggers = Logger.prototype as unknown as Record<'warn', unknown>;
@@ -88,8 +88,8 @@ describe('[3.3] host', () => {
   });
 });
 
-describe('[3.4] operations', () => {
-  test('[3.4.1] runs on the open client; nothing before connect', async () => {
+describe('operations', () => {
+  test('[legacy-t20] runs on the open client; nothing before connect', async () => {
     const legacy = FakeLegacy.create().configure({}).attach();
     assert.equal(
       testTool.codeOf(() => legacy.native),
@@ -101,7 +101,7 @@ describe('[3.4] operations', () => {
     testMatch.same(legacy.native.calls, ['echo']);
   });
 
-  test('[3.4.2] maps the errors of the library, the original as the cause', async () => {
+  test('[legacy-t21] maps the errors of the library, the original as the cause', async () => {
     const legacy = FakeLegacy.create().configure({}).attach();
     await legacy.connect();
     const cases: [Error, abstract new (...args: never[]) => object][] = [
@@ -120,13 +120,13 @@ describe('[3.4] operations', () => {
     }
   });
 
-  test('[3.4.3] an error of the platform stays as it is', () => {
+  test('[legacy-t22] an error of the platform stays as it is', () => {
     const legacy = FakeLegacy.create().configure({}).attach();
     const own = new LegacyUnavailableError({ connection: 'x', op: 'y' });
     assert.equal(legacy.mapError(own), own);
   });
 
-  test('[3.4.4] a second connect while one runs waits for it; the driver opens one client', async () => {
+  test('[legacy-t23] a second connect while one runs waits for it; the driver opens one client', async () => {
     const legacy = FakeLegacy.create().configure({}).attach();
     let open: () => void = () => undefined;
     legacy.openGate = new Promise<void>((resolve) => {
@@ -141,7 +141,7 @@ describe('[3.4] operations', () => {
     await legacy.close();
   });
 
-  test('[3.4.5] a close during a connect closes the client that connect opened', async () => {
+  test('[legacy-t24] a close during a connect closes the client that connect opened', async () => {
     const legacy = FakeLegacy.create().configure({}).attach();
     let open: () => void = () => undefined;
     legacy.openGate = new Promise<void>((resolve) => {
@@ -158,8 +158,8 @@ describe('[3.4] operations', () => {
   });
 });
 
-describe('[3.5] injection', () => {
-  test('[3.5.1] injects a connection of the pool, by name and by class', () => {
+describe('injection', () => {
+  test('[legacy-t25] injects a connection of the pool, by name and by class', () => {
     @Injectable()
     class FileService {
       @InjectLegacy() accessor main!: LegacyBase;

@@ -40,7 +40,7 @@ afterEach(() => {
 
 /** What every SSH server must do, the fake one and the real one. */
 function execSuite(id: number, attach: (name: string) => LegacySsh): void {
-  describe(`[${String(id)}.1] exec`, () => {
+  describe(`exec`, () => {
     let ssh: LegacySsh;
 
     beforeAll(async () => {
@@ -52,19 +52,19 @@ function execSuite(id: number, attach: (name: string) => LegacySsh): void {
       await ssh.close();
     });
 
-    test(`[${String(id)}.1.1] gives the output, the error output and the exit code`, async () => {
+    test(`[legacy-t174] gives the output, the error output and the exit code`, async () => {
       const result = await ssh.exec('echo out; echo err >&2');
       testMatch.same(result, { stdout: 'out\n', stderr: 'err\n', code: 0 });
     });
 
-    test(`[${String(id)}.1.2] a non-zero exit code and a signal are results`, async () => {
+    test(`[legacy-t175] a non-zero exit code and a signal are results`, async () => {
       assert.equal((await ssh.exec('exit 3')).code, 3);
       const killed = await ssh.exec('kill -TERM $$');
       assert.equal(killed.code, null);
       assert.equal(killed.signal, 'SIGTERM');
     });
 
-    test(`[${String(id)}.1.3] runs in cwd with env`, async () => {
+    test(`[legacy-t176] runs in cwd with env`, async () => {
       const result = await ssh.exec('pwd; echo "$LEYYO_A|$LEYYO_B"', {
         cwd: '/tmp',
         env: { LEYYO_A: "it's", LEYYO_B: 'a b' },
@@ -74,14 +74,14 @@ function execSuite(id: number, attach: (name: string) => LegacySsh): void {
       assert.equal(missing.code, 1);
     });
 
-    test(`[${String(id)}.1.4] gives the command its stdin: text, bytes or a stream`, async () => {
+    test(`[legacy-t177] gives the command its stdin: text, bytes or a stream`, async () => {
       assert.equal((await ssh.exec('cat', { stdin: 'text' })).stdout, 'text');
       assert.equal((await ssh.exec('cat', { stdin: new Uint8Array([104, 105]) })).stdout, 'hi');
       assert.equal((await ssh.exec('cat', { stdin: Readable.from(['a', 'b']) })).stdout, 'ab');
       assert.equal((await ssh.exec('cat')).stdout, '');
     });
 
-    test(`[${String(id)}.1.5] a command longer than its timeout fails; the connection stays`, async () => {
+    test(`[legacy-t178] a command longer than its timeout fails; the connection stays`, async () => {
       const error = await testTool.rejectionOf(ssh.exec('sleep 5', { timeoutMs: 200 }));
       assert.ok(error instanceof LegacyTimeoutError);
       assert.ok(!(error instanceof LegacyUnavailableError));
@@ -89,11 +89,11 @@ function execSuite(id: number, attach: (name: string) => LegacySsh): void {
       assert.equal((await ssh.exec('echo ok')).stdout, 'ok\n');
     });
 
-    test(`[${String(id)}.1.6] ping proves the server answers`, async () => {
+    test(`[legacy-t179] ping proves the server answers`, async () => {
       await assert.doesNotReject(ssh.ping());
     });
 
-    test(`[${String(id)}.1.7] runs commands side by side on one connection`, async () => {
+    test(`[legacy-t180] runs commands side by side on one connection`, async () => {
       const results = await Promise.all(['1', '2', '3', '4'].map((n) => ssh.exec(`echo ${n}`)));
       testMatch.same(
         results.map((r) => r.stdout),
@@ -103,7 +103,7 @@ function execSuite(id: number, attach: (name: string) => LegacySsh): void {
   });
 }
 
-describe.skipIf(host === undefined)('[2] SSH server', () => {
+describe.skipIf(host === undefined)('SSH server', () => {
   const options: LegacySshOptions = {
     host: host ?? 'localhost',
     port: Number(env['port'] ?? '22'),
@@ -113,8 +113,8 @@ describe.skipIf(host === undefined)('[2] SSH server', () => {
   };
   execSuite(2, (name) => LegacySsh.create(name).configure(options).attach());
 
-  describe('[2.2] login', () => {
-    test('[2.2.1] a wrong password is LegacyAuthenticationError', async () => {
+  describe('login', () => {
+    test('[legacy-t181] a wrong password is LegacyAuthenticationError', async () => {
       const ssh = LegacySsh.create('wrong')
         .configure({ ...options, password: 'wrong' })
         .attach();
@@ -123,7 +123,7 @@ describe.skipIf(host === undefined)('[2] SSH server', () => {
   });
 });
 
-describe('[3] fake SSH server', () => {
+describe('fake SSH server', () => {
   let server: FakeSshServer;
   const optionsOf = (): LegacySshOptions => ({
     host: '127.0.0.1',
@@ -143,8 +143,8 @@ describe('[3] fake SSH server', () => {
 
   execSuite(3, (name) => LegacySsh.create(name).configure(optionsOf()).attach());
 
-  describe('[3.2] connection', () => {
-    test('[3.2.1] connects again on the next operation after a drop', async () => {
+  describe('connection', () => {
+    test('[legacy-t182] connects again on the next operation after a drop', async () => {
       const ssh = LegacySsh.create('drop').configure(optionsOf()).attach();
       await ssh.connect();
       const client = ssh.native;
@@ -158,7 +158,7 @@ describe('[3] fake SSH server', () => {
       await ssh.close();
     });
 
-    test('[3.2.2] logs in with a private key', async () => {
+    test('[legacy-t183] logs in with a private key', async () => {
       const ssh = LegacySsh.create('key')
         .configure({ ...optionsOf(), password: undefined, privateKey: server.userKey })
         .attach();
@@ -167,7 +167,7 @@ describe('[3] fake SSH server', () => {
       await ssh.close();
     });
 
-    test('[3.2.3] a wrong password is LegacyAuthenticationError', async () => {
+    test('[legacy-t184] a wrong password is LegacyAuthenticationError', async () => {
       const ssh = LegacySsh.create('wrong')
         .configure({ ...optionsOf(), password: 'wrong' })
         .attach();
@@ -179,7 +179,7 @@ describe('[3] fake SSH server', () => {
       });
     });
 
-    test('[3.2.4] a host key other than hostFingerprint is LegacyAuthenticationError', async () => {
+    test('[legacy-t185] a host key other than hostFingerprint is LegacyAuthenticationError', async () => {
       const ssh = LegacySsh.create('host')
         .configure({
           ...optionsOf(),
@@ -189,7 +189,7 @@ describe('[3] fake SSH server', () => {
       await assert.rejects(ssh.connect(), LegacyAuthenticationError);
     });
 
-    test('[3.2.5] without hostFingerprint the connection does not open', async () => {
+    test('[legacy-t186] without hostFingerprint the connection does not open', async () => {
       const ssh = LegacySsh.create('unverified')
         .configure({ ...optionsOf(), hostFingerprint: undefined })
         .attach();
@@ -205,14 +205,14 @@ describe('[3] fake SSH server', () => {
       assert.equal((refused as DeveloperError).code, 'leyyo.legacy.ssh.host-key-unchecked');
     });
 
-    test('[3.2.6] a refused port is LegacyUnavailableError', async () => {
+    test('[legacy-t187] a refused port is LegacyUnavailableError', async () => {
       const ssh = LegacySsh.create('refused')
         .configure({ ...optionsOf(), port: 1 })
         .attach();
       await assert.rejects(ssh.connect(), LegacyUnavailableError);
     });
 
-    test('[3.2.7] nothing runs before connect or after close', async () => {
+    test('[legacy-t188] nothing runs before connect or after close', async () => {
       const ssh = LegacySsh.create('closed').configure(optionsOf()).attach();
       await assert.rejects(ssh.exec('true'), LegacyUnavailableError);
       await assert.rejects(ssh.ping(), LegacyUnavailableError);
@@ -221,7 +221,7 @@ describe('[3] fake SSH server', () => {
       await assert.rejects(ssh.exec('true'), LegacyUnavailableError);
     });
 
-    test('[3.2.8] an environment variable of exec has a variable name', async () => {
+    test('[legacy-t189] an environment variable of exec has a variable name', async () => {
       const ssh = LegacySsh.create('env').configure(optionsOf()).attach();
       await ssh.connect();
       const error = await testTool.rejectionOf(ssh.exec('true', { env: { 'A-B': 'x' } }));
@@ -230,7 +230,7 @@ describe('[3] fake SSH server', () => {
       await ssh.close();
     });
 
-    test('[3.2.9] isHostKeyUnchecked connects on a developer machine without hostFingerprint', async () => {
+    test('[legacy-t190] isHostKeyUnchecked connects on a developer machine without hostFingerprint', async () => {
       vi.stubEnv('IS_LOCAL', 'true');
       vi.stubEnv('DEPLOY_ENV', 'production');
       config.load({ sources: [envSource()] });
@@ -247,7 +247,7 @@ describe('[3] fake SSH server', () => {
       }
     });
 
-    test('[3.2.10] a stdin stream that fails ends the command with its error', async () => {
+    test('[legacy-t191] a stdin stream that fails ends the command with its error', async () => {
       const ssh = LegacySsh.create('stdin').configure(optionsOf()).attach();
       await ssh.connect();
       const missing = createReadStream('/leyyo-missing-folder/stdin.txt');
@@ -258,7 +258,7 @@ describe('[3] fake SSH server', () => {
       await ssh.close();
     });
 
-    test('[3.2.11] output over maxOutputBytes stops the command', async () => {
+    test('[legacy-t192] output over maxOutputBytes stops the command', async () => {
       const ssh = LegacySsh.create('output').configure(optionsOf()).attach();
       await ssh.connect();
       const error = await testTool.rejectionOf(
@@ -274,7 +274,7 @@ describe('[3] fake SSH server', () => {
       await ssh.close();
     });
 
-    test('[3.2.12] a reconnect that a close overtook ends when it is ready; no session stays open', async () => {
+    test('[legacy-t193] a reconnect that a close overtook ends when it is ready; no session stays open', async () => {
       const ssh = LegacySsh.create('overtaken').configure(optionsOf()).attach();
       await ssh.connect();
       const client = ssh.native;
@@ -296,7 +296,7 @@ describe('[3] fake SSH server', () => {
       });
     });
 
-    test('[3.2.13] an error of a ready connection is logged with the error; the next operation connects again', async () => {
+    test('[legacy-t194] an error of a ready connection is logged with the error; the next operation connects again', async () => {
       const warned: unknown[][] = [];
       // `warn` is a getter of every logger; it answers a recorder for the test.
       const loggers = Logger.prototype as unknown as Record<'warn', unknown>;
@@ -324,7 +324,7 @@ describe('[3] fake SSH server', () => {
     });
   });
 
-  describe('[3.3] a server that stops answering', () => {
+  describe('a server that stops answering', () => {
     let dead: FakeSshServer;
     const deadOptions = (): LegacySshOptions => ({
       host: '127.0.0.1',
@@ -343,7 +343,7 @@ describe('[3] fake SSH server', () => {
       await dead.stop();
     });
 
-    test('[3.3.1] exec fails after the default timeoutMs of 5 minutes; 0 waits without a limit', async () => {
+    test('[legacy-t195] exec fails after the default timeoutMs of 5 minutes; 0 waits without a limit', async () => {
       const ssh = LegacySsh.create('dead-exec').configure(deadOptions()).attach();
       const unlimited = LegacySsh.create('dead-unlimited')
         .configure({ ...deadOptions(), timeoutMs: 0 })
@@ -377,7 +377,7 @@ describe('[3] fake SSH server', () => {
       await unlimited.close();
     });
 
-    test('[3.3.2] keepalive is on by default (15 s, 3 times) and drops a dead connection', async () => {
+    test('[legacy-t196] keepalive is on by default (15 s, 3 times) and drops a dead connection', async () => {
       const ssh = LegacySsh.create('dead-keepalive').configure(deadOptions()).attach();
       await ssh.connect();
       const { config: given } = ssh.native as unknown as {
@@ -398,7 +398,7 @@ describe('[3] fake SSH server', () => {
       await quick.close();
     });
 
-    test('[3.3.3] keepaliveIntervalMs 0 turns keepalive off', async () => {
+    test('[legacy-t197] keepaliveIntervalMs 0 turns keepalive off', async () => {
       const ssh = LegacySsh.create('no-keepalive')
         .configure({ ...deadOptions(), keepaliveIntervalMs: 0 })
         .attach();
@@ -408,7 +408,7 @@ describe('[3] fake SSH server', () => {
       await ssh.close();
     });
 
-    test('[3.3.4] close of a dead connection ends after 5 seconds instead of waiting forever', async () => {
+    test('[legacy-t198] close of a dead connection ends after 5 seconds instead of waiting forever', async () => {
       const ssh = LegacySsh.create('dead-close').configure(deadOptions()).attach();
       await ssh.connect();
       const client = ssh.native;
@@ -434,8 +434,8 @@ describe('[3] fake SSH server', () => {
   });
 });
 
-describe('[4.1] errors without a server', () => {
-  test('[4.1.1] maps the errors of ssh2 by their level, code and reason', () => {
+describe('errors without a server', () => {
+  test('[legacy-t199] maps the errors of ssh2 by their level, code and reason', () => {
     const ssh = LegacySsh.create().configure({ host: 'h', user: 'u' }).attach();
     const cases: [Error, abstract new (...args: never[]) => object][] = [
       [
@@ -475,13 +475,13 @@ describe('[4.1] errors without a server', () => {
   });
 });
 
-describe('[4.2] config', () => {
+describe('config', () => {
   afterEach(() => {
     config.$testReset();
     vi.unstubAllEnvs();
   });
 
-  test('[4.2.1] the main connection reads LEGACY_SSH_*, another name its own keys', () => {
+  test('[legacy-t200] the main connection reads LEGACY_SSH_*, another name its own keys', () => {
     // The keys of the server suite may be set; the default port is checked here.
     vi.stubEnv('LEGACY_SSH_PORT', undefined);
     vi.stubEnv('LEGACY_SSH_HOST', 'one');
@@ -516,7 +516,7 @@ describe('[4.2] config', () => {
     });
   });
 
-  test('[4.2.2] reads the keepalive settings', () => {
+  test('[legacy-t201] reads the keepalive settings', () => {
     vi.stubEnv('LEGACY_SSH_HOST', 'one');
     vi.stubEnv('LEGACY_SSH_USER', 'ada');
     vi.stubEnv('LEGACY_SSH_KEEPALIVE_INTERVAL_MS', '0');
@@ -527,7 +527,7 @@ describe('[4.2] config', () => {
   });
 });
 
-describe('[4.3] hooks', () => {
+describe('hooks', () => {
   let server: FakeSshServer;
 
   beforeAll(async () => {
@@ -542,7 +542,7 @@ describe('[4.3] hooks', () => {
     legacies.$testReset();
   });
 
-  test('[4.3.1] a @Secret field given in options goes out as a digest, never in clear', async () => {
+  test('[legacy-t202] a @Secret field given in options goes out as a digest, never in clear', async () => {
     const key = { id: 'k1', secret: 'hook-key' };
     const opened: SourceOpened[] = [];
     legacies.hook({ opened: (e) => void opened.push(e) }, { digestKey: key });

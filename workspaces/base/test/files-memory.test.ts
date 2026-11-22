@@ -6,8 +6,8 @@ import { testMatch, testTool } from '@leyyo/core/testing';
 import { LegacyConflictError, LegacyNotFoundError, LegacyRequestError } from '@leyyo/legacy';
 import { LegacyFilesMemory } from '@leyyo/legacy/testing';
 
-describe('[10.1] memory files', () => {
-  test('[10.1.1] writes, reads, lists in name order and stats files and folders', async () => {
+describe('memory files', () => {
+  test('[legacy-t30] writes, reads, lists in name order and stats files and folders', async () => {
     const files = new LegacyFilesMemory();
     await files.mkdir('reports/2026');
     await files.write('reports/2026/b.csv', 'b');
@@ -32,7 +32,7 @@ describe('[10.1] memory files', () => {
     assert.equal(await files.exists('nothing'), false);
   });
 
-  test('[10.1.2] the errors of the drivers: request, not found, conflict', async () => {
+  test('[legacy-t31] the errors of the drivers: request, not found, conflict', async () => {
     const files = new LegacyFilesMemory('files');
     await files.write('a.txt', 'a');
     await files.mkdir('dir');
@@ -55,7 +55,7 @@ describe('[10.1] memory files', () => {
     assert.equal(new TextDecoder().decode(await files.read('a.txt')), 'a');
   });
 
-  test('[10.1.3] rename moves a folder with its content and replaces a file; rmdir only an empty folder', async () => {
+  test('[legacy-t32] rename moves a folder with its content and replaces a file; rmdir only an empty folder', async () => {
     const files = new LegacyFilesMemory();
     await files.mkdir('in/deep');
     await files.write('in/deep/x.txt', 'x');
@@ -79,7 +79,7 @@ describe('[10.1] memory files', () => {
     );
   });
 
-  test('[10.1.4] what is read is a copy: changing it never changes the file', async () => {
+  test('[legacy-t33] what is read is a copy: changing it never changes the file', async () => {
     const files = new LegacyFilesMemory();
     const body = new Uint8Array([1, 2, 3]);
     await files.write('a.bin', body);

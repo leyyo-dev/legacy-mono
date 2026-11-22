@@ -16,8 +16,8 @@ afterEach(() => {
   legacies.$testReset();
 });
 
-describe('[6.1] SFTP in memory', () => {
-  test('[6.1.1] is a LegacySftp of the pool; its files work like the driver, kept in files', async () => {
+describe('SFTP in memory', () => {
+  test('[legacy-t118] is a LegacySftp of the pool; its files work like the driver, kept in files', async () => {
     const memory = LegacySftpMemory.create('files')
       .configure({ host: 'memory', user: 'test' })
       .attach();
@@ -46,7 +46,7 @@ describe('[6.1] SFTP in memory', () => {
     assert.equal(await sftp.exists('ready.txt'), true);
   });
 
-  test('[6.1.2] the errors of the driver; exec and the channel are refused', async () => {
+  test('[legacy-t119] the errors of the driver; exec and the channel are refused', async () => {
     const sftp = LegacySftpMemory.create().configure({ host: 'memory', user: 'test' }).attach();
     await sftp.connect();
     await sftp.write('a.txt', 'a');

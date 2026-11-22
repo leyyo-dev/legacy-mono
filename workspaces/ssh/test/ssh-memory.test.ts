@@ -14,8 +14,8 @@ afterEach(() => {
   legacies.$testReset();
 });
 
-describe('[5.1] SSH in memory', () => {
-  test('[5.1.1] is a LegacySsh of the pool; commands answer as the test says and are kept', async () => {
+describe('SSH in memory', () => {
+  test('[legacy-t172] is a LegacySsh of the pool; commands answer as the test says and are kept', async () => {
     const memory = LegacySshMemory.create('build')
       .configure({ host: 'memory', user: 'test' })
       .attach();
@@ -42,7 +42,7 @@ describe('[5.1] SSH in memory', () => {
     assert.equal((await ssh.exec('ls -1')).stdout, 'c\n');
   });
 
-  test('[5.1.2] an unknown command, a bad env name and too much output are refused', async () => {
+  test('[legacy-t173] an unknown command, a bad env name and too much output are refused', async () => {
     const ssh = LegacySshMemory.create().configure({ host: 'memory', user: 'test' }).attach();
     ssh.answer('cat big', { stdout: 'x'.repeat(100) });
     await ssh.connect();

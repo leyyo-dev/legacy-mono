@@ -15,8 +15,8 @@ afterEach(() => {
   legacies.$testReset();
 });
 
-describe('[4.1] SOAP in memory', () => {
-  test('[4.1.1] is a LegacySoap of the pool; answers the operations a test gave and keeps the calls', async () => {
+describe('SOAP in memory', () => {
+  test('[legacy-t145] is a LegacySoap of the pool; answers the operations a test gave and keeps the calls', async () => {
     const memory = LegacySoapMemory.create('kps').configure({ wsdlUrl: 'memory' }).attach();
     memory.answer('Add', (args) => {
       const { a, b } = args as { a: number; b: number };
@@ -44,7 +44,7 @@ describe('[4.1] SOAP in memory', () => {
     );
   });
 
-  test('[4.1.2] Faults and errors of a handler are mapped as the driver maps them', async () => {
+  test('[legacy-t146] Faults and errors of a handler are mapped as the driver maps them', async () => {
     const memory = LegacySoapMemory.create().configure({ wsdlUrl: 'memory' }).attach();
     memory
       .fault('Bad', { code: 'soap:Client', text: 'Invalid TCKN' })

@@ -9,13 +9,13 @@ import { testKit } from '@leyyo/test';
 /** The temp folders of this repository's tests (`vitestKit.useTempRoot` in `vitest.setup.ts`). */
 const testTemp = testKit.tempRoot('legacy-mono');
 
-describe('[9.1] test temp folders', () => {
-  test('[9.1.1] each test file runs in a temp folder of its own, named after this repository', () => {
+describe('test temp folders', () => {
+  test('[legacy-t40] each test file runs in a temp folder of its own, named after this repository', () => {
     assert.equal(testTemp.prefix, 'leyyo-test-legacy-mono-');
     assert.equal(path.basename(os.tmpdir()).startsWith(testTemp.prefix), true);
   });
 
-  test('[9.1.2] a run sweeps the folders of this repository left a day ago; the rest stay', () => {
+  test('[legacy-t41] a run sweeps the folders of this repository left a day ago; the rest stay', () => {
     const outer = fs.mkdtempSync(path.join(os.tmpdir(), 'outer-'));
     const old = path.join(outer, `${testTemp.prefix}old`);
     const fresh = path.join(outer, `${testTemp.prefix}new`);

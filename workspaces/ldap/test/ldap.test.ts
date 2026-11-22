@@ -37,8 +37,8 @@ afterEach(() => {
   legacies.$testReset();
 });
 
-describe('[1.1] LDAP without a server', () => {
-  test('[1.1.1] the URL is ldap:// or ldaps://, StartTLS only on ldap://', async () => {
+describe('LDAP without a server', () => {
+  test('[legacy-t99] the URL is ldap:// or ldaps://, StartTLS only on ldap://', async () => {
     const wrong = LegacyLdap.create('wrong').configure({ url: 'http://x' }).attach();
     await assert.rejects(
       wrong.connect(),
@@ -55,7 +55,7 @@ describe('[1.1] LDAP without a server', () => {
     );
   });
 
-  test('[1.1.2] runs nothing before connect, and a search needs a base', async () => {
+  test('[legacy-t100] runs nothing before connect, and a search needs a base', async () => {
     const db = LegacyLdap.create('closed').configure(offline).attach();
     await assert.rejects(db.search('(uid=x)'), LegacyUnavailableError);
     await assert.rejects(db.authenticate('uid=x', 'p'), LegacyUnavailableError);
@@ -71,7 +71,7 @@ describe('[1.1] LDAP without a server', () => {
     await none.close();
   });
 
-  test('[1.1.3] maps the errors of ldapts by their result code and the socket errors', () => {
+  test('[legacy-t101] maps the errors of ldapts by their result code and the socket errors', () => {
     const db = LegacyLdap.create('errors').configure(offline).attach();
     const refused = Object.assign(new Error('connect ECONNREFUSED'), { code: 'ECONNREFUSED' });
     const cases: [Error, abstract new (...args: never[]) => object][] = [
@@ -102,14 +102,14 @@ describe('[1.1] LDAP without a server', () => {
     assert.ok(db.mapError(filterError) instanceof LegacyRequestError);
   });
 
-  test('[1.1.4] a filter that does not parse is a request error, without a server', async () => {
+  test('[legacy-t102] a filter that does not parse is a request error, without a server', async () => {
     const db = LegacyLdap.create('filter').configure(offline).attach();
     await db.connect();
     await assert.rejects(db.search('(uid=a'), LegacyRequestError);
     await db.close();
   });
 
-  test('[1.1.5] an empty password or DN is false without asking the server', async () => {
+  test('[legacy-t103] an empty password or DN is false without asking the server', async () => {
     const db = LegacyLdap.create('empty').configure(offline).attach();
     await db.connect();
     const bind = vi.spyOn(ldapts.Client.prototype, 'bind');
@@ -119,7 +119,7 @@ describe('[1.1] LDAP without a server', () => {
     await db.close();
   });
 
-  test('[1.1.6] add, modify, delete and compare call ldapts with the values given (mocked client)', async () => {
+  test('[legacy-t104] add, modify, delete and compare call ldapts with the values given (mocked client)', async () => {
     const db = LegacyLdap.create('mocked').configure(offline).attach();
     await db.connect();
     const proto = ldapts.Client.prototype;
@@ -155,7 +155,7 @@ describe('[1.1] LDAP without a server', () => {
     await db.close();
   });
 
-  test('[1.1.7] the options win over .native(...)', async () => {
+  test('[legacy-t105] the options win over .native(...)', async () => {
     const db = LegacyLdap.create('native')
       .configure({ ...offline, timeoutMs: 1234, connectTimeoutMs: 567 })
       .native({ strictDN: false, url: 'ldap://other:389' } as never)
@@ -172,7 +172,7 @@ describe('[1.1] LDAP without a server', () => {
     await db.close();
   });
 
-  test('[1.1.8] an answer to one operation (time limit, busy, unwilling, no rights) is never unavailable', () => {
+  test('[legacy-t106] an answer to one operation (time limit, busy, unwilling, no rights) is never unavailable', () => {
     const db = LegacyLdap.create('per-operation').configure(offline).attach();
     const cases: [Error, abstract new (...args: never[]) => object][] = [
       [new ldapts.TimeLimitExceededError(), LegacyTimeoutError],
@@ -188,7 +188,7 @@ describe('[1.1] LDAP without a server', () => {
     }
   });
 
-  test('[1.1.9] a server that is unavailable (52) marks the connection down; a busy one (51) is a 429', () => {
+  test('[legacy-t107] a server that is unavailable (52) marks the connection down; a busy one (51) is a 429', () => {
     const db = LegacyLdap.create('down').configure(offline).attach();
     const down = db.mapError(new ldapts.UnavailableError());
     assert.ok(down instanceof LegacyUnavailableError);
@@ -198,7 +198,7 @@ describe('[1.1] LDAP without a server', () => {
     assert.equal(busy.params['$status'], 429);
   });
 
-  test('[1.1.10] operations wait 30 seconds and connecting 10 by default; 0 turns a limit off', async () => {
+  test('[legacy-t108] operations wait 30 seconds and connecting 10 by default; 0 turns a limit off', async () => {
     const db = LegacyLdap.create('defaults').configure(offline).attach();
     await db.connect();
     const optionsOf = (ldap: LegacyLdap): Record<string, unknown> =>
@@ -213,7 +213,7 @@ describe('[1.1] LDAP without a server', () => {
     await off.close();
   });
 
-  test('[1.1.11] a bind to a server that never answers fails after the default timeout', async () => {
+  test('[legacy-t109] a bind to a server that never answers fails after the default timeout', async () => {
     const sockets = new Set<Socket>();
     const silent = createServer((socket) => sockets.add(socket));
     await new Promise<void>((resolve) => silent.listen(0, '127.0.0.1', resolve));
@@ -242,14 +242,14 @@ describe('[1.1] LDAP without a server', () => {
   });
 });
 
-describe.skipIf(url === undefined)('[2.1] LDAP server', () => {
+describe.skipIf(url === undefined)('LDAP server', () => {
   const open = async (name: string): Promise<LegacyLdap> => {
     const db = LegacyLdap.create(name).configure(server).attach();
     await db.connect();
     return db;
   };
 
-  test('[2.1.1] binds as the service account, pings and searches', async () => {
+  test('[legacy-t110] binds as the service account, pings and searches', async () => {
     const db = await open('search');
     await db.ping();
     const entries = await db.search(ldapts.escapeFilter`(uid=${'ali'})`, {
@@ -267,7 +267,7 @@ describe.skipIf(url === undefined)('[2.1] LDAP server', () => {
     await db.close();
   });
 
-  test('[2.1.2] findOne gives the first entry or undefined; values are escaped', async () => {
+  test('[legacy-t111] findOne gives the first entry or undefined; values are escaped', async () => {
     const db = await open('find');
     const ali = await db.findOne(new ldapts.EqualityFilter({ attribute: 'uid', value: 'ali' }));
     assert.equal(ali?.dn, `uid=ali,${people}`);
@@ -277,7 +277,7 @@ describe.skipIf(url === undefined)('[2.1] LDAP server', () => {
     await db.close();
   });
 
-  test('[2.1.3] authenticates a user on a client of its own', async () => {
+  test('[legacy-t112] authenticates a user on a client of its own', async () => {
     const db = await open('auth');
     assert.equal(await db.authenticate(`uid=ali,${people}`, 'Fener77!!'), true);
     assert.equal(await db.authenticate(`uid=ali,${people}`, 'wrong'), false);
@@ -287,7 +287,7 @@ describe.skipIf(url === undefined)('[2.1] LDAP server', () => {
     await db.close();
   });
 
-  test('[2.1.4] adds, compares and deletes an entry; maps the errors of the server', async () => {
+  test('[legacy-t113] adds, compares and deletes an entry; maps the errors of the server', async () => {
     const db = await open('write');
     const dn = `uid=leyyo-test-${String(process.pid)},${people}`;
     await db.delete(dn).catch(() => undefined);
@@ -299,7 +299,7 @@ describe.skipIf(url === undefined)('[2.1] LDAP server', () => {
       mail: `leyyo-test-${String(process.pid)}@example.com`,
     });
     // lldap answers a second add with operationsError (1), not entryAlreadyExists (68), so it is
-    // a system error here; [1.1.6] covers 68.
+    // a system error here; legacy-t104 covers 68.
     await assert.rejects(
       db.add(dn, { objectClass: ['person', 'inetOrgPerson'], uid: 'x', cn: 'x', sn: 'x' }),
       LegacySystemError,
@@ -318,14 +318,14 @@ describe.skipIf(url === undefined)('[2.1] LDAP server', () => {
     await db.close();
   });
 
-  test('[2.1.5] a wrong service password fails to open with an authentication error', async () => {
+  test('[legacy-t114] a wrong service password fails to open with an authentication error', async () => {
     const db = LegacyLdap.create('wrong-password')
       .configure({ ...server, password: 'wrong' })
       .attach();
     await assert.rejects(db.connect(), LegacyAuthenticationError);
   });
 
-  test('[2.1.6] binds again after the server dropped the connection', async () => {
+  test('[legacy-t115] binds again after the server dropped the connection', async () => {
     const db = await open('rebind');
     (db.native as unknown as { socket: Socket }).socket.destroy();
     await vi.waitFor(() => {
@@ -338,13 +338,13 @@ describe.skipIf(url === undefined)('[2.1] LDAP server', () => {
   });
 });
 
-describe('[3.1] config', () => {
+describe('config', () => {
   afterEach(() => {
     config.$testReset();
     vi.unstubAllEnvs();
   });
 
-  test('[3.1.1] the main connection reads LEGACY_LDAP_*, another name its own keys', () => {
+  test('[legacy-t116] the main connection reads LEGACY_LDAP_*, another name its own keys', () => {
     vi.stubEnv('LEGACY_LDAP_URL', 'ldap://dir:389');
     vi.stubEnv('LEGACY_LDAP_BIND_DN', 'uid=svc,dc=example,dc=com');
     vi.stubEnv('LEGACY_LDAP_PASSWORD', 'secret');

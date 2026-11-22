@@ -40,8 +40,8 @@ afterEach(async () => {
   legacies.$testReset();
 });
 
-describe('[3.1] without a server', () => {
-  test('[3.1.1] basic and ws-security without a user stop connect', async () => {
+describe('without a server', () => {
+  test('[legacy-t147] basic and ws-security without a user stop connect', async () => {
     for (const security of ['basic', 'ws-security'] as const) {
       const db = LegacySoap.create(security).configure({ wsdlUrl: WSDL_FILE, security }).attach();
       const error = await testTool.rejectionOf(db.connect());
@@ -51,7 +51,7 @@ describe('[3.1] without a server', () => {
     }
   });
 
-  test('[3.1.2] a missing WSDL file is not found, one that does not parse a system error', async () => {
+  test('[legacy-t148] a missing WSDL file is not found, one that does not parse a system error', async () => {
     const missing = LegacySoap.create('missing')
       .configure({ wsdlUrl: '/nowhere/service.wsdl' })
       .attach();
@@ -62,7 +62,7 @@ describe('[3.1] without a server', () => {
     testMatch.like(error.params, { connection: 'broken', op: 'connect' });
   });
 
-  test('[3.1.3] maps faults by their code, then HTTP statuses, then network errors', () => {
+  test('[legacy-t149] maps faults by their code, then HTTP statuses, then network errors', () => {
     const db = LegacySoap.create().configure({ wsdlUrl: WSDL_FILE }).attach();
     const cases: [Error, abstract new (...args: never[]) => object][] = [
       [faultError({ faultcode: 'soap:Client', faultstring: 'bad' }), LegacyRequestError],
@@ -109,12 +109,12 @@ describe('[3.1] without a server', () => {
     });
   });
 
-  test('[3.1.4] operations before connect is unavailable', () => {
+  test('[legacy-t150] operations before connect is unavailable', () => {
     const db = LegacySoap.create().configure({ wsdlUrl: WSDL_FILE }).attach();
     assert.throws(() => db.operations(), LegacyUnavailableError);
   });
 
-  test('[3.1.5] the agent, headers and timeouts reach the WSDL download and the calls alike', async () => {
+  test('[legacy-t151] the agent, headers and timeouts reach the WSDL download and the calls alike', async () => {
     const wsdl = readFileSync(WSDL_FILE, 'utf8');
     const sent: Record<string, unknown>[] = [];
     const request = (options: Record<string, unknown>): Promise<unknown> => {
@@ -154,7 +154,7 @@ describe('[3.1] without a server', () => {
     testMatch.like(call['headers'], { 'Api-Key': 'k1' });
   });
 
-  test('[3.1.6] an httpsAgent of .native(...) is used without its tls, and tls wins over it', async () => {
+  test('[legacy-t152] an httpsAgent of .native(...) is used without its tls, and tls wins over it', async () => {
     const wsdl = readFileSync(WSDL_FILE, 'utf8');
     const agents: unknown[] = [];
     const request = (options: Record<string, unknown>): Promise<unknown> => {
@@ -178,7 +178,7 @@ describe('[3.1] without a server', () => {
     agent.destroy();
   });
 
-  test('[3.1.7] credentials and headers go only to the origins of the WSDL and the service', async () => {
+  test('[legacy-t153] credentials and headers go only to the origins of the WSDL and the service', async () => {
     const schema =
       '<xsd:schema xmlns:xsd="http://www.w3.org/2001/XMLSchema" targetNamespace="http://leyyo.test/extra">' +
       '<xsd:element name="Extra" type="xsd:string"/></xsd:schema>';
@@ -245,7 +245,7 @@ describe('[3.1] without a server', () => {
     assert.ok(!Object.keys(call).includes('Authorization'));
   });
 
-  test('[3.1.8] a call and the WSDL download wait 60 seconds by default; 0 turns the limit off', async () => {
+  test('[legacy-t154] a call and the WSDL download wait 60 seconds by default; 0 turns the limit off', async () => {
     const wsdl = readFileSync(WSDL_FILE, 'utf8');
     const sent: Record<string, unknown>[] = [];
     const request = (options: Record<string, unknown>): Promise<unknown> => {
@@ -286,7 +286,7 @@ describe('[3.1] without a server', () => {
   });
 });
 
-describe('[3.2] on a SOAP server in the process', () => {
+describe('on a SOAP server in the process', () => {
   let server: EchoServer;
 
   beforeAll(async () => {
@@ -297,7 +297,7 @@ describe('[3.2] on a SOAP server in the process', () => {
     await server.stop();
   });
 
-  test('[3.2.1] loads a local WSDL, calls an operation at the endpoint and lists the operations', async () => {
+  test('[legacy-t155] loads a local WSDL, calls an operation at the endpoint and lists the operations', async () => {
     const db = LegacySoap.create()
       .configure({ wsdlUrl: WSDL_FILE, endpoint: `${server.url}/echo` })
       .attach();
@@ -322,7 +322,7 @@ describe('[3.2] on a SOAP server in the process', () => {
     assert.equal(server.methods.at(-1), 'HEAD');
   });
 
-  test('[3.2.2] without an endpoint the calls go to the address of the WSDL', async () => {
+  test('[legacy-t156] without an endpoint the calls go to the address of the WSDL', async () => {
     const db = LegacySoap.create().configure({ wsdlUrl: WSDL_FILE }).attach();
     await db.connect();
     const error = await testTool.rejectionOf(db.call('Echo', { text: 'x' }));
@@ -331,7 +331,7 @@ describe('[3.2] on a SOAP server in the process', () => {
     await assert.rejects(db.ping(), LegacyUnavailableError);
   });
 
-  test('[3.2.3] loads the WSDL from the server', async () => {
+  test('[legacy-t157] loads the WSDL from the server', async () => {
     const db = LegacySoap.create()
       .configure({ wsdlUrl: `${server.url}/echo?wsdl`, endpoint: `${server.url}/echo` })
       .attach();
@@ -339,7 +339,7 @@ describe('[3.2] on a SOAP server in the process', () => {
     assert.equal((await db.call<EchoResult>('Echo', { text: 'a' })).result.text, 'a');
   });
 
-  test('[3.2.4] a fault of the client is a request error, one of the server a system error', async () => {
+  test('[legacy-t158] a fault of the client is a request error, one of the server a system error', async () => {
     const db = LegacySoap.create()
       .configure({ wsdlUrl: WSDL_FILE, endpoint: `${server.url}/echo` })
       .attach();
@@ -359,7 +359,7 @@ describe('[3.2] on a SOAP server in the process', () => {
     });
   });
 
-  test('[3.2.5] basic sends the credentials with the WSDL and the calls; none is refused', async () => {
+  test('[legacy-t159] basic sends the credentials with the WSDL and the calls; none is refused', async () => {
     const db = LegacySoap.create('basic')
       .configure({
         wsdlUrl: `${server.url}/secure?wsdl`,
@@ -392,7 +392,7 @@ describe('[3.2] on a SOAP server in the process', () => {
     await assert.rejects(wrong.ping(), LegacyAuthenticationError);
   });
 
-  test('[3.2.6] ws-security sends a UsernameToken, as text or as a digest', async () => {
+  test('[legacy-t160] ws-security sends a UsernameToken, as text or as a digest', async () => {
     for (const passwordType of ['text', 'digest'] as const) {
       const db = LegacySoap.create(`ws-${passwordType}`)
         .configure({
@@ -422,7 +422,7 @@ describe('[3.2] on a SOAP server in the process', () => {
     testMatch.like(error.params, { faultCode: 'wsse:FailedAuthentication' });
   });
 
-  test('[3.2.7] a call that takes too long fails with LegacyTimeoutError', async () => {
+  test('[legacy-t161] a call that takes too long fails with LegacyTimeoutError', async () => {
     const db = LegacySoap.create()
       .configure({ wsdlUrl: WSDL_FILE, endpoint: `${server.url}/echo`, timeoutMs: 50 })
       .attach();
@@ -432,7 +432,7 @@ describe('[3.2] on a SOAP server in the process', () => {
     assert.equal(answer.result.text, 's');
   });
 
-  test('[3.2.8] maps the HTTP status of an answer without a fault', async () => {
+  test('[legacy-t162] maps the HTTP status of an answer without a fault', async () => {
     const cases: [number, typeof BaseError][] = [
       [404, LegacyNotFoundError],
       [429, LegacyQuotaError],
@@ -450,7 +450,7 @@ describe('[3.2] on a SOAP server in the process', () => {
     }
   });
 
-  test('[3.2.9] sends the HTTP and SOAP headers of the options and of the call', async () => {
+  test('[legacy-t163] sends the HTTP and SOAP headers of the options and of the call', async () => {
     const db = LegacySoap.create()
       .configure({
         wsdlUrl: WSDL_FILE,
@@ -475,7 +475,7 @@ describe('[3.2] on a SOAP server in the process', () => {
     testMatch.same(server.soapHeaders, { Tenant: 'acme' });
   });
 
-  test('[3.2.10] an operation the WSDL does not have is a developer error', async () => {
+  test('[legacy-t164] an operation the WSDL does not have is a developer error', async () => {
     const db = LegacySoap.create()
       .configure({ wsdlUrl: WSDL_FILE, endpoint: `${server.url}/echo` })
       .attach();
@@ -486,7 +486,7 @@ describe('[3.2] on a SOAP server in the process', () => {
     }
   });
 
-  test('[3.2.11] an answer over maxResponseBytes is LegacyQuotaError; the service stays up', async () => {
+  test('[legacy-t165] an answer over maxResponseBytes is LegacyQuotaError; the service stays up', async () => {
     const db = LegacySoap.create()
       .configure({ wsdlUrl: WSDL_FILE, endpoint: `${server.url}/echo`, maxResponseBytes: 2048 })
       .attach();
@@ -506,7 +506,7 @@ describe('[3.2] on a SOAP server in the process', () => {
     await unlimited.close();
   });
 
-  test('[3.2.12] a streamed answer is counted as it is read and cut at maxResponseBytes', async () => {
+  test('[legacy-t166] a streamed answer is counted as it is read and cut at maxResponseBytes', async () => {
     const db = LegacySoap.create()
       .configure({ wsdlUrl: WSDL_FILE, endpoint: `${server.url}/echo`, maxResponseBytes: 2048 })
       .native({ stream: true })
@@ -520,13 +520,13 @@ describe('[3.2] on a SOAP server in the process', () => {
   });
 });
 
-describe('[3.3] config', () => {
+describe('config', () => {
   afterEach(() => {
     config.$testReset();
     vi.unstubAllEnvs();
   });
 
-  test('[3.3.1] the main connection reads LEGACY_SOAP_*, another name its own keys', () => {
+  test('[legacy-t167] the main connection reads LEGACY_SOAP_*, another name its own keys', () => {
     vi.stubEnv('LEGACY_SOAP_WSDL_URL', 'https://efatura.example/service?wsdl');
     vi.stubEnv('LEGACY_SOAP_ENDPOINT', 'https://test.efatura.example/service');
     vi.stubEnv('LEGACY_SOAP_TIMEOUT_MS', '20000');
@@ -556,7 +556,7 @@ describe('[3.3] config', () => {
     });
   });
 
-  test('[3.3.2] the security mode of the config is checked against its literal', async () => {
+  test('[legacy-t168] the security mode of the config is checked against its literal', async () => {
     vi.stubEnv('LEGACY_SOAP_WSDL_URL', WSDL_FILE);
     vi.stubEnv('LEGACY_SOAP_SECURITY', 'kerberos');
     const db = LegacySoap.create().configure(LEGACY_SOAP_CONFIG).attach();
@@ -564,7 +564,7 @@ describe('[3.3] config', () => {
     await assert.rejects(db.connect(), ConfigLoadError);
   });
 
-  test('[3.3.3] a connection of the config opens and calls', async () => {
+  test('[legacy-t169] a connection of the config opens and calls', async () => {
     const server = await EchoServer.start();
     try {
       vi.stubEnv('LEGACY_SOAP_WSDL_URL', WSDL_FILE);

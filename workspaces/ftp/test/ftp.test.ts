@@ -43,7 +43,7 @@ afterEach(() => {
   legacies.$testReset();
 });
 
-describe.skipIf(host === undefined)('[2] FTP server', () => {
+describe.skipIf(host === undefined)('FTP server', () => {
   let ftp: LegacyFtp;
 
   beforeAll(async () => {
@@ -74,14 +74,14 @@ describe.skipIf(host === undefined)('[2] FTP server', () => {
     await setup.close();
   }, 30_000);
 
-  describe('[2.1] files', () => {
-    test('[2.1.1] starts with an empty root; ping answers', async () => {
+  describe('files', () => {
+    test('[legacy-t46] starts with an empty root; ping answers', async () => {
       await ftp.ping();
       testMatch.same(await ftp.list(), []);
       testMatch.same(await ftp.stat(''), { name: '', path: '', type: 'directory', size: 0 });
     });
 
-    test('[2.1.2] writes text, bytes and a stream, and reads them back', async () => {
+    test('[legacy-t47] writes text, bytes and a stream, and reads them back', async () => {
       await ftp.mkdir('in/2026');
       await ftp.write('in/2026/a.txt', 'hello');
       await ftp.write('in/2026/b.bin', new Uint8Array([1, 2, 3]));
@@ -103,7 +103,7 @@ describe.skipIf(host === undefined)('[2] FTP server', () => {
       ]);
     });
 
-    test('[2.1.3] stat and exists know files, folders and missing paths', async () => {
+    test('[legacy-t48] stat and exists know files, folders and missing paths', async () => {
       await ftp.mkdir('stat');
       await ftp.write('stat/a.txt', 'abc');
       const file = await ftp.stat('stat/a.txt');
@@ -117,7 +117,7 @@ describe.skipIf(host === undefined)('[2] FTP server', () => {
       assert.equal(await ftp.exists('stat/missing.txt'), false);
     });
 
-    test('[2.1.4] write replaces a file (vsftpd renames onto it), or refuses with canOverwrite false', async () => {
+    test('[legacy-t49] write replaces a file (vsftpd renames onto it), or refuses with canOverwrite false', async () => {
       await ftp.write('over.txt', 'one');
       await ftp.write('over.txt', 'two');
       assert.equal(Buffer.from(await ftp.read('over.txt')).toString(), 'two');
@@ -133,7 +133,7 @@ describe.skipIf(host === undefined)('[2] FTP server', () => {
       );
     });
 
-    test('[2.1.5] renames files and folders; a missing source is not found', async () => {
+    test('[legacy-t50] renames files and folders; a missing source is not found', async () => {
       await ftp.mkdir('ren');
       await ftp.write('ren/a.txt', 'x');
       await ftp.rename('ren/a.txt', 'ren/b.txt');
@@ -145,7 +145,7 @@ describe.skipIf(host === undefined)('[2] FTP server', () => {
       await assert.rejects(ftp.rename('ren2/b.txt', 'nope/b.txt'), LegacyNotFoundError);
     });
 
-    test('[2.1.6] remove and rmdir ignore missing items and refuse the wrong ones', async () => {
+    test('[legacy-t51] remove and rmdir ignore missing items and refuse the wrong ones', async () => {
       await ftp.mkdir('rm/sub');
       await ftp.write('rm/a.txt', 'x');
       await assert.rejects(ftp.remove('rm/sub'), LegacyConflictError);
@@ -158,21 +158,21 @@ describe.skipIf(host === undefined)('[2] FTP server', () => {
       assert.equal(await ftp.exists('rm'), false);
     });
 
-    test('[2.1.7] mkdir is idempotent and refuses a file in the way', async () => {
+    test('[legacy-t52] mkdir is idempotent and refuses a file in the way', async () => {
       await ftp.mkdir('mk/a/b');
       await ftp.mkdir('mk/a/b');
       await ftp.write('mk/file', 'x');
       await assert.rejects(ftp.mkdir('mk/file/c'), LegacyConflictError);
     });
 
-    test('[2.1.8] missing files and folders are not found', async () => {
+    test('[legacy-t53] missing files and folders are not found', async () => {
       await assert.rejects(ftp.read('missing.txt'), LegacyNotFoundError);
       await assert.rejects(ftp.readStream('missing.txt'), LegacyNotFoundError);
       await assert.rejects(ftp.list('missing'), LegacyNotFoundError);
       await assert.rejects(ftp.write('missing/a.txt', 'x'), LegacyNotFoundError);
     });
 
-    test('[2.1.9] runs operations called together one after another', async () => {
+    test('[legacy-t54] runs operations called together one after another', async () => {
       await ftp.mkdir('many');
       const names = Array.from({ length: 12 }, (_, i) => `many/${String(i)}.txt`);
       await Promise.all(names.map((i) => ftp.write(i, i)));
@@ -184,21 +184,21 @@ describe.skipIf(host === undefined)('[2] FTP server', () => {
       assert.equal((await ftp.list('many')).length, 12);
     });
 
-    test('[2.1.10] connects again after the control connection dropped', async () => {
+    test('[legacy-t55] connects again after the control connection dropped', async () => {
       ftp.native.close();
       assert.equal(ftp.native.closed, true);
       assert.equal(await ftp.exists('many'), true);
       assert.equal(ftp.native.closed, false);
     });
 
-    test('[2.1.11] a stream destroyed early frees the connection for the next operation', async () => {
+    test('[legacy-t56] a stream destroyed early frees the connection for the next operation', async () => {
       await ftp.write('big.bin', new Uint8Array(2 * 1024 * 1024));
       const stream = await ftp.readStream('big.bin');
       stream.destroy();
       assert.equal(await ftp.exists('big.bin'), true);
     });
 
-    test('[2.1.12] a stream nobody reads is destroyed after downloadIdleTimeoutMs and frees the connection', async () => {
+    test('[legacy-t57] a stream nobody reads is destroyed after downloadIdleTimeoutMs and frees the connection', async () => {
       const unread = LegacyFtp.create('unread')
         .configure({ ...scoped, downloadIdleTimeoutMs: 200 })
         .$leyyo.build();
@@ -219,22 +219,22 @@ describe.skipIf(host === undefined)('[2] FTP server', () => {
     }, 30_000);
   });
 
-  describe('[2.2] connecting', () => {
-    test('[2.2.1] a missing root is not found when it opens', async () => {
+  describe('connecting', () => {
+    test('[legacy-t58] a missing root is not found when it opens', async () => {
       const ftp = LegacyFtp.create('no-root')
         .configure({ ...base, root: `${scoped.root ?? ''}/missing` })
         .attach();
       await assert.rejects(ftp.connect(), LegacyNotFoundError);
     });
 
-    test('[2.2.2] a wrong password is an authentication error', async () => {
+    test('[legacy-t59] a wrong password is an authentication error', async () => {
       const ftp = LegacyFtp.create('wrong')
         .configure({ ...base, password: 'wrong' })
         .attach();
       await assert.rejects(ftp.connect(), LegacyAuthenticationError);
     }, 15_000);
 
-    test('[2.2.3] a closed connection runs nothing', async () => {
+    test('[legacy-t60] a closed connection runs nothing', async () => {
       const ftp = LegacyFtp.create('closing').configure(scoped).attach();
       await ftp.connect();
       await ftp.close();
@@ -243,7 +243,7 @@ describe.skipIf(host === undefined)('[2] FTP server', () => {
   });
 });
 
-describe('[3.1] FTP without a server', () => {
+describe('FTP without a server', () => {
   let silent: Server;
   let silentPort = 0;
   const sockets = new Set<Socket>();
@@ -263,7 +263,7 @@ describe('[3.1] FTP without a server', () => {
     await new Promise((resolve) => silent.close(resolve));
   });
 
-  test('[3.1.1] paths with .. and the root where an item is needed are request errors', async () => {
+  test('[legacy-t61] paths with .. and the root where an item is needed are request errors', async () => {
     const ftp = LegacyFtp.create('paths').configure({ host: 'localhost' }).attach();
     for (const call of [
       () => ftp.list('../up'),
@@ -277,7 +277,7 @@ describe('[3.1] FTP without a server', () => {
     await assert.rejects(ftp.list('a'), LegacyUnavailableError);
   });
 
-  test('[3.1.2] maps FTP replies, socket errors and dropped connections', () => {
+  test('[legacy-t62] maps FTP replies, socket errors and dropped connections', () => {
     const ftp = LegacyFtp.create('errors').configure({ host: 'localhost' }).attach();
     const reply = (code: number): Error => new basicFtp.FTPError({ code, message: String(code) });
     const socket = (code: string): Error => Object.assign(new Error(code), { code });
@@ -308,13 +308,13 @@ describe('[3.1] FTP without a server', () => {
     }
   });
 
-  test('[3.1.3] a refused connection is unavailable', async () => {
+  test('[legacy-t63] a refused connection is unavailable', async () => {
     const ftp = LegacyFtp.create('refused').configure({ host: '127.0.0.1', port: 1 }).attach();
     await assert.rejects(ftp.connect(), LegacyUnavailableError);
     assert.equal(ftp.isConnected, false);
   });
 
-  test('[3.1.4] connectTimeoutMs limits a server that never answers', async () => {
+  test('[legacy-t64] connectTimeoutMs limits a server that never answers', async () => {
     const ftp = LegacyFtp.create('silent')
       .configure({ host: '127.0.0.1', port: silentPort, connectTimeoutMs: 200 })
       .attach();
@@ -323,7 +323,7 @@ describe('[3.1] FTP without a server', () => {
     assert.ok(Date.now() - startedAt < 5000);
   });
 
-  test('[3.1.5] a timeoutMs limits a server that never answers too', async () => {
+  test('[legacy-t65] a timeoutMs limits a server that never answers too', async () => {
     const ftp = LegacyFtp.create('silent-op')
       .configure({ host: '127.0.0.1', port: silentPort, timeoutMs: 200 })
       .native({ maxListingBytes: 1024 })
@@ -331,7 +331,7 @@ describe('[3.1] FTP without a server', () => {
     await assert.rejects(ftp.connect(), LegacyUnavailableError);
   });
 
-  test('[3.1.6] an absolute path is refused like SFTP refuses it, as a request error', () => {
+  test('[legacy-t66] an absolute path is refused like SFTP refuses it, as a request error', () => {
     const ftp = LegacyFtp.create('absolute').configure({ host: 'localhost' }).attach();
     for (const call of [
       () => ftp.list('/'),
@@ -354,7 +354,7 @@ describe('[3.1] FTP without a server', () => {
     });
   });
 
-  test('[3.1.7] a failed data connection (425, 426) fails that transfer only; 421 marks the connection down', () => {
+  test('[legacy-t67] a failed data connection (425, 426) fails that transfer only; 421 marks the connection down', () => {
     const ftp = LegacyFtp.create('data').configure({ host: 'localhost' }).attach();
     const reply = (code: number): Error => new basicFtp.FTPError({ code, message: String(code) });
     for (const code of [425, 426]) {
@@ -365,7 +365,7 @@ describe('[3.1] FTP without a server', () => {
     assert.ok(ftp.mapError(reply(421)) instanceof LegacyUnavailableError);
   });
 
-  test('[3.1.8] an idle timeout of a socket or a temporary reply (450, 451) fails that operation only', () => {
+  test('[legacy-t68] an idle timeout of a socket or a temporary reply (450, 451) fails that operation only', () => {
     const ftp = LegacyFtp.create('idle').configure({ host: 'localhost' }).attach();
     const reply = (code: number): Error => new basicFtp.FTPError({ code, message: String(code) });
     for (const error of [
@@ -380,7 +380,7 @@ describe('[3.1] FTP without a server', () => {
     }
   });
 
-  test('[3.1.9] a temporary file a dropped upload left is removed after the next login', async () => {
+  test('[legacy-t69] a temporary file a dropped upload left is removed after the next login', async () => {
     // A control connection that logs in and answers every command; it keeps what it was sent.
     const commands: string[] = [];
     const server = createServer((socket) => {
@@ -446,13 +446,13 @@ describe('[3.1] FTP without a server', () => {
   });
 });
 
-describe('[3.2] config', () => {
+describe('config', () => {
   afterEach(() => {
     config.$testReset();
     vi.unstubAllEnvs();
   });
 
-  test('[3.2.1] the main connection reads LEGACY_FTP_*, another name its own keys', () => {
+  test('[legacy-t70] the main connection reads LEGACY_FTP_*, another name its own keys', () => {
     vi.stubEnv('LEGACY_FTP_HOST', 'ftp.example.com');
     vi.stubEnv('LEGACY_FTP_PORT', '2121');
     vi.stubEnv('LEGACY_FTP_USER', 'ada');
@@ -478,7 +478,7 @@ describe('[3.2] config', () => {
     assert.equal(bank.$leyyo.options().user, undefined);
   });
 
-  test('[3.2.2] the security of the config is checked against its literal', async () => {
+  test('[legacy-t71] the security of the config is checked against its literal', async () => {
     vi.stubEnv('LEGACY_FTP_HOST', 'ftp.example.com');
     vi.stubEnv('LEGACY_FTP_SECURITY', 'sometimes');
     const ftp = LegacyFtp.create().configure(LEGACY_FTP_CONFIG).attach();

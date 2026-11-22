@@ -68,8 +68,8 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe('[1.1] IMAP without a server', () => {
-  test('[1.1.1] a password or an access token is required', async () => {
+describe('IMAP without a server', () => {
+  test('[legacy-t76] a password or an access token is required', async () => {
     const db = LegacyImap.create('no-credentials').configure({ host: 'x', user: 'u' }).attach();
     await assert.rejects(
       db.connect(),
@@ -80,14 +80,14 @@ describe('[1.1] IMAP without a server', () => {
     await assert.rejects(db.connect(), DeveloperError);
   });
 
-  test('[1.1.2] runs nothing before connect; a refused connection is unavailable', async () => {
+  test('[legacy-t77] runs nothing before connect; a refused connection is unavailable', async () => {
     const db = LegacyImap.create('closed').configure(offline).attach();
     await assert.rejects(db.mailboxes(), LegacyUnavailableError);
     await assert.rejects(db.connect(), LegacyUnavailableError);
     assert.throws(() => db.native, DeveloperError);
   });
 
-  test('[1.1.3] maps the errors of imapflow by their code, response code and status', () => {
+  test('[legacy-t78] maps the errors of imapflow by their code, response code and status', () => {
     const db = LegacyImap.create('errors').configure(offline).attach();
     const error = (fields: Record<string, unknown>): Error =>
       Object.assign(new Error('imap'), fields);
@@ -117,7 +117,7 @@ describe('[1.1] IMAP without a server', () => {
     }
   });
 
-  test('[1.1.4] the options win over .native(...); the access token over the password', async () => {
+  test('[legacy-t79] the options win over .native(...); the access token over the password', async () => {
     const connect = vi.spyOn(imapflow.ImapFlow.prototype, 'connect').mockResolvedValue();
     const db = LegacyImap.create('native')
       .configure({ ...offline, secure: false, accessToken: 'token', connectTimeoutMs: 1000 })
@@ -145,7 +145,7 @@ describe('[1.1] IMAP without a server', () => {
     });
   });
 
-  test('[1.1.5] empty UID lists ask nothing of the server', async () => {
+  test('[legacy-t80] empty UID lists ask nothing of the server', async () => {
     vi.spyOn(imapflow.ImapFlow.prototype, 'connect').mockResolvedValue();
     const db = LegacyImap.create('empty').configure(offline).attach();
     await db.connect();
@@ -159,7 +159,7 @@ describe('[1.1] IMAP without a server', () => {
     assert.equal(reconnect.mock.calls.length, 0);
   });
 
-  test('[1.1.6] a reconnect that ends after close is closed, never kept', async () => {
+  test('[legacy-t81] a reconnect that ends after close is closed, never kept', async () => {
     const proto = imapflow.ImapFlow.prototype;
     let release: (() => void) | undefined;
     const flows: unknown[] = [];
@@ -208,7 +208,7 @@ describe('[1.1] IMAP without a server', () => {
     return { db, release, lockOptions };
   };
 
-  test('[1.1.7] a download nobody reads is destroyed after 60 seconds and frees the mailbox', async () => {
+  test('[legacy-t82] a download nobody reads is destroyed after 60 seconds and frees the mailbox', async () => {
     const { db, release } = await fakeOpen('idle');
     // A message larger than what the streams buffer, so it waits for a reader.
     const content = new PassThrough();
@@ -239,7 +239,7 @@ describe('[1.1] IMAP without a server', () => {
     }
   });
 
-  test('[1.1.8] a download read to its end, or destroyed, frees the mailbox once; idle 0 waits', async () => {
+  test('[legacy-t83] a download read to its end, or destroyed, frees the mailbox once; idle 0 waits', async () => {
     const { db, release } = await fakeOpen('read', { downloadIdleTimeoutMs: 0 });
     const download = vi.spyOn(imapflow.ImapFlow.prototype, 'download');
     download.mockResolvedValueOnce({ meta: {}, content: Readable.from(['a', 'b']) });
@@ -257,7 +257,7 @@ describe('[1.1] IMAP without a server', () => {
     assert.equal(content.destroyed, true);
   });
 
-  test('[1.1.9] the mailbox lock is waited for 30 seconds by default; then LegacyTimeoutError', async () => {
+  test('[legacy-t84] the mailbox lock is waited for 30 seconds by default; then LegacyTimeoutError', async () => {
     const { db, lockOptions } = await fakeOpen('lock');
     vi.spyOn(imapflow.ImapFlow.prototype, 'list').mockResolvedValue([]);
     vi.spyOn(imapflow.ImapFlow.prototype, 'search').mockResolvedValue([]);
@@ -273,7 +273,7 @@ describe('[1.1] IMAP without a server', () => {
     assert.ok(!(mapped instanceof LegacyUnavailableError));
   });
 
-  test('[1.1.10] a refused command fails with its own logged error, never with the error of a concurrent operation', async () => {
+  test('[legacy-t85] a refused command fails with its own logged error, never with the error of a concurrent operation', async () => {
     const { db } = await fakeOpen('watched');
     const proto = imapflow.ImapFlow.prototype;
     const { logger: log } = (
@@ -336,7 +336,7 @@ describe('[1.1] IMAP without a server', () => {
     );
   });
 
-  test('[1.1.11] a close waits for LOGOUT at most 5 seconds; then the connection is closed', async () => {
+  test('[legacy-t86] a close waits for LOGOUT at most 5 seconds; then the connection is closed', async () => {
     const { db } = await fakeOpen('logout');
     const proto = imapflow.ImapFlow.prototype;
     vi.spyOn(proto, 'logout').mockReturnValue(new Promise<void>(() => undefined));
@@ -359,7 +359,7 @@ describe('[1.1] IMAP without a server', () => {
   });
 });
 
-describe.skipIf(host === undefined)('[2.1] IMAP server', () => {
+describe.skipIf(host === undefined)('IMAP server', () => {
   const box = `leyyo-${String(process.pid)}`;
   const archive = `${box}-archive`;
   let db: LegacyImap;
@@ -377,13 +377,13 @@ describe.skipIf(host === undefined)('[2.1] IMAP server', () => {
     await db.close();
   });
 
-  test('[2.1.1] pings and lists the mailboxes', async () => {
+  test('[legacy-t87] pings and lists the mailboxes', async () => {
     await db.ping();
     const paths = (await db.mailboxes()).map((i) => i.path);
     testMatch.same(paths, testMatch.someOf(['INBOX', box, archive]));
   });
 
-  test('[2.1.2] appends, searches and fetches messages by UID', async () => {
+  test('[legacy-t88] appends, searches and fetches messages by UID', async () => {
     const first = await db.append(box, message('first'));
     const second = await db.append(box, message('second'), ['\\Seen']);
     assert.equal(typeof first, 'number');
@@ -402,7 +402,7 @@ describe.skipIf(host === undefined)('[2.1] IMAP server', () => {
     testMatch.same(await db.fetch(box, [999_999]), []);
   });
 
-  test('[2.1.3] marks messages seen and unseen', async () => {
+  test('[legacy-t89] marks messages seen and unseen', async () => {
     const uid = (await db.append(box, message('flags'))) ?? 0;
     await db.markSeen(box, [uid]);
     testMatch.same(await db.search(box, { seen: true, subject: 'flags' }), [uid]);
@@ -410,7 +410,7 @@ describe.skipIf(host === undefined)('[2.1] IMAP server', () => {
     testMatch.same(await db.search(box, { seen: false, subject: 'flags' }), [uid]);
   });
 
-  test('[2.1.4] downloads a message and one part of it as a stream', async () => {
+  test('[legacy-t90] downloads a message and one part of it as a stream', async () => {
     const uid = (await db.append(box, message('download'))) ?? 0;
     assert.ok((await text(await db.download(box, uid))).includes('Subject: download'));
     assert.equal(await text(await db.download(box, uid, '2')), 'attached text');
@@ -419,7 +419,7 @@ describe.skipIf(host === undefined)('[2.1] IMAP server', () => {
     testMatch.same(await db.search(box, { subject: 'download' }), [uid]);
   });
 
-  test('[2.1.5] moves and deletes messages', async () => {
+  test('[legacy-t91] moves and deletes messages', async () => {
     const uid = (await db.append(box, message('move'))) ?? 0;
     const moved = await db.move(box, [uid], archive);
     const target = moved.get(uid) ?? 0;
@@ -429,7 +429,7 @@ describe.skipIf(host === undefined)('[2.1] IMAP server', () => {
     testMatch.same(await db.search(archive, { subject: 'move' }), []);
   });
 
-  test('[2.1.6] a missing mailbox is not found, for every operation', async () => {
+  test('[legacy-t92] a missing mailbox is not found, for every operation', async () => {
     const uid = (await db.append(box, message('missing'))) ?? 0;
     await assert.rejects(db.search('no-such-box', { all: true }), LegacyNotFoundError);
     await assert.rejects(db.fetch('no-such-box', [1]), LegacyNotFoundError);
@@ -439,7 +439,7 @@ describe.skipIf(host === undefined)('[2.1] IMAP server', () => {
     testMatch.same(await db.search(box, { subject: 'missing' }), [uid]);
   });
 
-  test('[2.1.7] a wrong password fails to open with an authentication error', async () => {
+  test('[legacy-t93] a wrong password fails to open with an authentication error', async () => {
     const wrong = LegacyImap.create('wrong-password')
       .configure({ ...server, password: 'wrong' })
       .native(relaxed)
@@ -447,7 +447,7 @@ describe.skipIf(host === undefined)('[2.1] IMAP server', () => {
     await assert.rejects(wrong.connect(), LegacyAuthenticationError);
   });
 
-  test('[2.1.8] connects again on the next operation after the connection dropped', async () => {
+  test('[legacy-t94] connects again on the next operation after the connection dropped', async () => {
     const first = db.native;
     first.close();
     assert.equal(first.usable, false);
@@ -459,13 +459,13 @@ describe.skipIf(host === undefined)('[2.1] IMAP server', () => {
   });
 });
 
-describe('[3.1] config', () => {
+describe('config', () => {
   afterEach(() => {
     config.$testReset();
     vi.unstubAllEnvs();
   });
 
-  test('[3.1.1] the main connection reads LEGACY_IMAP_*, another name its own keys', () => {
+  test('[legacy-t95] the main connection reads LEGACY_IMAP_*, another name its own keys', () => {
     vi.stubEnv('LEGACY_IMAP_HOST', 'mail.example.com');
     vi.stubEnv('LEGACY_IMAP_PORT', '143');
     vi.stubEnv('LEGACY_IMAP_SECURE', 'false');

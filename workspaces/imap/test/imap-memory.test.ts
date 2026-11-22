@@ -13,8 +13,8 @@ afterEach(() => {
   legacies.$testReset();
 });
 
-describe('[4.1] IMAP in memory', () => {
-  test('[4.1.1] is a LegacyImap of the pool; delivered messages are searched, fetched and downloaded', async () => {
+describe('IMAP in memory', () => {
+  test('[legacy-t73] is a LegacyImap of the pool; delivered messages are searched, fetched and downloaded', async () => {
     const memory = LegacyImapMemory.create('billing')
       .configure({ host: 'memory', user: 'test' })
       .attach();
@@ -59,7 +59,7 @@ describe('[4.1] IMAP in memory', () => {
     assert.equal(await text(await imap.download('INBOX', 2)), RAW('invoice-2', 'bob@example.com'));
   });
 
-  test('[4.1.2] flags, move, delete and append change what the mailboxes hold', async () => {
+  test('[legacy-t74] flags, move, delete and append change what the mailboxes hold', async () => {
     const memory = LegacyImapMemory.create().configure({ host: 'memory', user: 'test' }).attach();
     await memory.connect();
     memory.deliver('INBOX', RAW('a'));
@@ -83,7 +83,7 @@ describe('[4.1] IMAP in memory', () => {
     testMatch.same(await memory.search('INBOX', { flagged: true }), [3]);
   });
 
-  test('[4.1.3] a missing mailbox or message is not found; what the memory does not cover is a developer error', async () => {
+  test('[legacy-t75] a missing mailbox or message is not found; what the memory does not cover is a developer error', async () => {
     const memory = LegacyImapMemory.create().configure({ host: 'memory', user: 'test' }).attach();
     await memory.connect();
     memory.deliver('INBOX', RAW('a'));

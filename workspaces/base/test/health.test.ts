@@ -20,8 +20,8 @@ afterEach(async () => {
   await testResets.$testRun();
 });
 
-describe('[5.1] health checks', () => {
-  test('[5.1.1] every connection gets a non-critical check in healthChecks of the core', async () => {
+describe('health checks', () => {
+  test('[legacy-t34] every connection gets a non-critical check in healthChecks of the core', async () => {
     config.load({ sources: [testTool.source()] });
     const infra = testTool.infra();
     const main = FakeLegacy.create('main').configure({}).attach();
@@ -36,11 +36,11 @@ describe('[5.1] health checks', () => {
     await host.close();
   });
 
-  test('[5.1.2] ping fails on a closed connection', async () => {
+  test('[legacy-t35] ping fails on a closed connection', async () => {
     const db = FakeLegacy.create('closed').configure({}).attach();
     await assert.rejects(db.ping(), LegacyUnavailableError);
   });
-  test('[5.1.6] a refused right or a timed-out operation fails that call only; the connection stays up', async () => {
+  test('[legacy-t36] a refused right or a timed-out operation fails that call only; the connection stays up', async () => {
     config.load({ sources: [testTool.source()] });
     const ftp = FakeLegacy.create('ftp').configure({}).optional().attach();
     const host = new LegacyHost();
@@ -59,7 +59,7 @@ describe('[5.1] health checks', () => {
     await host.close();
   });
 
-  test('[5.1.7] an unavailable error that is not the system of the connection leaves the connection up', async () => {
+  test('[legacy-t37] an unavailable error that is not the system of the connection leaves the connection up', async () => {
     config.load({ sources: [testTool.source()] });
     const ftp = FakeLegacy.create('ftp').configure({}).optional().attach();
     const host = new LegacyHost();

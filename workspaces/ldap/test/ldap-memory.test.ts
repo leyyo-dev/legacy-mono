@@ -38,8 +38,8 @@ async function directory(): Promise<LegacyLdapMemory> {
   return ldap;
 }
 
-describe('[5.1] LDAP in memory', () => {
-  test('[5.1.1] is a LegacyLdap of the pool; searches by scope and filter, without userPassword', async () => {
+describe('LDAP in memory', () => {
+  test('[legacy-t96] is a LegacyLdap of the pool; searches by scope and filter, without userPassword', async () => {
     const memory = LegacyLdapMemory.create('people')
       .configure({ url: 'ldap://memory', baseDn: BASE })
       .attach();
@@ -76,7 +76,7 @@ describe('[5.1] LDAP in memory', () => {
     testMatch.same(await ldap.search('(uid=*)', { sizeLimit: 1 }).then((l) => l.length), 1);
   });
 
-  test('[5.1.2] authenticate, compare, modify and delete as a server does', async () => {
+  test('[legacy-t97] authenticate, compare, modify and delete as a server does', async () => {
     const ldap = await directory();
     const ada = `uid=ada,ou=people,${BASE}`;
     assert.equal(await ldap.authenticate(ada, 'secret'), true);
@@ -122,7 +122,7 @@ describe('[5.1] LDAP in memory', () => {
     await assert.rejects(ldap.modify(ada, []), LegacyNotFoundError);
   });
 
-  test('[5.1.3] wrong filters are request errors; filters outside the subset are refused', async () => {
+  test('[legacy-t98] wrong filters are request errors; filters outside the subset are refused', async () => {
     const ldap = await directory();
     await assert.rejects(ldap.search('(uid=ada'), LegacyRequestError);
     await assert.rejects(ldap.search('(uid=*)', { base: `ou=none,${BASE}` }), LegacyNotFoundError);

@@ -4,16 +4,16 @@ import { testMatch, testTool } from '@leyyo/core/testing';
 import { legacies } from '@leyyo/legacy';
 import { FakeLegacy } from './fake.ts';
 
-// The hooks of the area and of one connection are in the contract suite (contract.test.ts, [9.7]
-// and [9.8]); this is what a legacy connection reports.
+// The hooks of the area and of one connection are in the contract suite (contract.test.ts);
+// this is what a legacy connection reports.
 
 afterEach(() => {
   legacies.$testReset();
   sourceHooks.$testReset();
 });
 
-describe('[8.1] hooks (docs/hooks.md)', () => {
-  test('[8.1.1] a hook object and a transport get opened and closed', async () => {
+describe('hooks (docs/hooks.md)', () => {
+  test('[legacy-t38] a hook object and a transport get opened and closed', async () => {
     const opened: SourceOpened[] = [];
     const transport = testTool.transport();
     legacies.hook({ opened: (e) => void opened.push(e) });

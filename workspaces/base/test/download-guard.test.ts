@@ -5,8 +5,8 @@ import { strict as assert } from 'node:assert';
 import { testMatch, testTool } from '@leyyo/core/testing';
 import { legacyDownloadGuard, LegacyTimeoutError, LegacySystemError } from '@leyyo/legacy';
 
-describe('[11.1] download guard', () => {
-  test('[11.1.1] passes the content through and releases once', async () => {
+describe('download guard', () => {
+  test('[legacy-t26] passes the content through and releases once', async () => {
     let releases = 0;
     const out = legacyDownloadGuard.wrap(Readable.from([Buffer.from('a'), Buffer.from('b')]), {
       connection: 'guard',
@@ -20,7 +20,7 @@ describe('[11.1] download guard', () => {
     assert.equal(releases, 1);
   });
 
-  test('[11.1.2] a failure before anyone reads never ends the process; the reader gets it', async () => {
+  test('[legacy-t27] a failure before anyone reads never ends the process; the reader gets it', async () => {
     const content = new PassThrough();
     const out = legacyDownloadGuard.wrap(content, { connection: 'guard', op: 'read-stream' });
     const failure = new LegacySystemError({ connection: 'guard', op: 'read-stream' });
@@ -31,7 +31,7 @@ describe('[11.1] download guard', () => {
     assert.equal(await testTool.rejectionOf(text(out)), failure);
   });
 
-  test('[11.1.3] a stream nobody reads is destroyed after idleTimeoutMs, and its source with it', async () => {
+  test('[legacy-t28] a stream nobody reads is destroyed after idleTimeoutMs, and its source with it', async () => {
     let releases = 0;
     const content = new PassThrough();
     content.write('waiting');
@@ -52,7 +52,7 @@ describe('[11.1] download guard', () => {
     testMatch.like(error.params, { connection: 'guard', op: 'read-stream', idleTimeoutMs: 50 });
   });
 
-  test('[11.1.4] a reader that keeps taking data is never cut; 0 turns the limit off', async () => {
+  test('[legacy-t29] a reader that keeps taking data is never cut; 0 turns the limit off', async () => {
     const content = new PassThrough();
     const out = legacyDownloadGuard.wrap(content, {
       connection: 'guard',
