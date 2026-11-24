@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/legacy",
-  "version": "2.0.11",
+  "version": "2.0.12",
   "description": "The base of the Leyyo legacy connections (SFTP, SSH, FTP, LDAP, SOAP, IMAP): lifecycle, pool, setup, errors and the shared file types",
   "keywords": [
     "leyyo",
@@ -8,13 +8,13 @@
     "x-be-component",
     "x-mr-child"
   ],
-  "homepage": "https://github.com/leyyonet/legacy-mono#readme",
+  "homepage": "https://github.com/leyyo-dev/legacy-mono#readme",
   "bugs": {
-    "url": "https://github.com/leyyonet/legacy-mono/issues"
+    "url": "https://github.com/leyyo-dev/legacy-mono/issues"
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/leyyonet/legacy-mono.git",
+    "url": "git+https://github.com/leyyo-dev/legacy-mono.git",
     "directory": "workspaces/base"
   },
   "license": "ISC",

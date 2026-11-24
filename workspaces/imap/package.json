@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/legacy-imap",
-  "version": "2.0.7",
+  "version": "2.0.8",
   "description": "The IMAP driver of the Leyyo legacy base, on imapflow: search, fetch, move and append the messages of a mailbox",
   "keywords": [
     "leyyo",
@@ -12,13 +12,13 @@
     "x-be-component",
     "x-mr-child"
   ],
-  "homepage": "https://github.com/leyyonet/legacy-mono#readme",
+  "homepage": "https://github.com/leyyo-dev/legacy-mono#readme",
   "bugs": {
-    "url": "https://github.com/leyyonet/legacy-mono/issues"
+    "url": "https://github.com/leyyo-dev/legacy-mono/issues"
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/leyyonet/legacy-mono.git",
+    "url": "git+https://github.com/leyyo-dev/legacy-mono.git",
     "directory": "workspaces/imap"
   },
   "license": "ISC",

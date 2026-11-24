@@ -359,7 +359,9 @@ describe('fake SFTP server', () => {
           port: dead.port,
           hostFingerprint: dead.fingerprint,
           timeoutMs: 300,
-          keepaliveIntervalMs: 100,
+          // Keepalive gives up after about 750 ms, well after the 300 ms of the write, so the
+          // write always ends with its time limit, never with the dropped connection.
+          keepaliveIntervalMs: 250,
           keepaliveCountMax: 2,
         })
         .attach();

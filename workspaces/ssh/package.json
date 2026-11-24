@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/legacy-ssh",
-  "version": "2.0.6",
+  "version": "2.0.7",
   "description": "The SSH driver of the Leyyo legacy base, on ssh2: commands on a remote server over one kept-open SSH connection",
   "keywords": [
     "leyyo",
@@ -12,13 +12,13 @@
     "x-be-component",
     "x-mr-child"
   ],
-  "homepage": "https://github.com/leyyonet/legacy-mono#readme",
+  "homepage": "https://github.com/leyyo-dev/legacy-mono#readme",
   "bugs": {
-    "url": "https://github.com/leyyonet/legacy-mono/issues"
+    "url": "https://github.com/leyyo-dev/legacy-mono/issues"
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/leyyonet/legacy-mono.git",
+    "url": "git+https://github.com/leyyo-dev/legacy-mono.git",
     "directory": "workspaces/ssh"
   },
   "license": "ISC",
