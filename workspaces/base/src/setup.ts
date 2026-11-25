@@ -185,21 +185,36 @@ export class LegacySetup<D extends LegacyBase, O extends object, C extends objec
         },
       );
     }
-    this._isUsed = true;
     const settings = sourceSettings.of(
       this._given.value,
       this._own,
       { area: 'legacy', name: this._name },
       LEGACY_DEFAULT_NAME,
     );
+    // Used only once built: a build that fails leaves the setup open, so the start reports
+    // the real error, not `leyyo.core.setup.attached`.
+    this._isUsed = true;
     return this._create(settings, this._name, this._native?.value, this._hooks);
   }
 
   private _assertOnce(value: unknown, method: string): void {
-    setupChecks.once(value, method, { area: 'legacy', name: this._name, className: 'LegacyFtp' });
+    setupChecks.once(value, method, {
+      area: 'legacy',
+      name: this._name,
+      className: this._className,
+    });
+  }
+
+  /** The driver class this setup builds, for the examples of its errors (`LegacyFtp` without a config). */
+  private get _className(): string {
+    return setupChecks.classOf(this._own, 'LegacyFtp');
   }
 
   private _assertOpen(): void {
-    setupChecks.open(this._isUsed, { area: 'legacy', name: this._name, className: 'LegacyFtp' });
+    setupChecks.open(this._isUsed, {
+      area: 'legacy',
+      name: this._name,
+      className: this._className,
+    });
   }
 }
