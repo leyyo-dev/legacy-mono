@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/legacy-ftp",
-  "version": "2.0.8",
+  "version": "2.0.9",
   "description": "The FTP driver of the Leyyo legacy base, on basic-ftp: the files of a remote folder over FTP and FTPS, with writes renamed into place",
   "keywords": [
     "leyyo",
@@ -42,7 +42,7 @@
     "dist"
   ],
   "engines": {
-    "node": ">=26"
+    "node": ">=24"
   },
   "scripts": {
     "build": "rimraf dist && tsc -p tsconfig.build.json && node -e \"const fs=require('node:fs');fs.existsSync('src/assets')&&fs.cpSync('src/assets','dist/assets',{recursive:true})\" && leyyo-build manifest",

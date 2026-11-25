@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/legacy-ldap",
-  "version": "2.0.6",
+  "version": "2.0.7",
   "description": "The LDAP driver of the Leyyo legacy base, on ldapts: search, authenticate and change the entries of a directory (OpenLDAP, Active Directory, lldap)",
   "keywords": [
     "leyyo",
@@ -42,7 +42,7 @@
     "dist"
   ],
   "engines": {
-    "node": ">=26"
+    "node": ">=24"
   },
   "scripts": {
     "build": "rimraf dist && tsc -p tsconfig.build.json && node -e \"const fs=require('node:fs');fs.existsSync('src/assets')&&fs.cpSync('src/assets','dist/assets',{recursive:true})\" && leyyo-build manifest",
