@@ -1,8 +1,8 @@
 import { BaseError, ErrorDef } from '@leyyo/core';
+import { FQN } from './namespace.ts';
 
 /** Any other failure of the legacy system or of its library. */
-@ErrorDef({
+@ErrorDef(FQN, {
   message: 'Legacy system {{connection}} failed ({{op}})',
-  fqn: 'leyyo.legacy.LegacySystemError',
 })
 export class LegacySystemError extends BaseError {}
