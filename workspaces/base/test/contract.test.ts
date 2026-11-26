@@ -24,6 +24,9 @@ dataSourceContractSuite(9, {
       ? fakeLibraryError('unavailable', 'refused')
       : undefined;
   },
+  drop: (connection, isDropped) => {
+    (connection as FakeLegacy).isDropped = isDropped;
+  },
   inject: (name) => InjectLegacy(name),
   // Health checks and metrics through the core contracts, read from testTool.infra().
   infra: true,

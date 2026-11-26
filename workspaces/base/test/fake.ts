@@ -43,6 +43,8 @@ export class FakeSetup extends LegacySetup<FakeLegacy, LegacyOptions> {}
 export class FakeLegacy extends LegacyBase<FakeClient> {
   /** When set, `open` fails with it. */
   failOpen: Error | undefined;
+  /** When set, the open client's system does not answer, as after a network cut or a restart. */
+  isDropped = false;
 
   static create(name?: string): FakeSetup {
     return new FakeSetup(
@@ -68,6 +70,9 @@ export class FakeLegacy extends LegacyBase<FakeClient> {
   /** An operation of the driver: answers its text, or throws what the client holds. */
   echo(text: string): Promise<string> {
     return this.run('echo', (native) => {
+      if (this.isDropped) {
+        return Promise.reject(fakeLibraryError('unavailable', 'dropped'));
+      }
       native.calls.push('echo');
       const next = native.next;
       native.next = undefined;
@@ -102,6 +107,9 @@ export class FakeLegacy extends LegacyBase<FakeClient> {
   }
 
   protected check(native: FakeClient): Promise<void> {
+    if (this.isDropped) {
+      return Promise.reject(fakeLibraryError('unavailable', 'dropped'));
+    }
     native.calls.push('check');
     return Promise.resolve();
   }
