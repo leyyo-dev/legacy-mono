@@ -72,14 +72,14 @@ package's `src/namespace.ts` (`FQN.of('X')`, prefix `leyyo.legacy`), made with `
 - Each driver has tests without a server (setup, config, error mapping) and an in-process server
   where its library has one (ssh2's `Server` for SSH and SFTP, `soap.listen` for SOAP). The suites
   against a real server run when the driver's own keys are set (`dsr.7.1`) and are skipped
-  otherwise; the values are in the "Env" blocks of the Docker catalog:
+  otherwise; the values are in the "Env" blocks of the leyyo catalog (`test-containers/README.md` of leyyo/docker-compose; start a container with `docker compose -f ~/projects/leyyo/docker-compose/test-containers/compose.yaml --profile <name> up -d`):
   | Keys                                                                  | Local container   |
   | --------------------------------------------------------------------- | ----------------- |
-  | `LEGACY_SSH_HOST`, `_PORT`, `_USER`, `_PASSWORD`, `_HOST_FINGERPRINT` | `my-openssh`      |
-  | `LEGACY_SFTP_*` (the same, with `_ROOT`)                              | `my-openssh`      |
-  | `LEGACY_FTP_HOST`, `_PORT`, `_USER`, `_PASSWORD`, `_ROOT`             | `my-ftp`          |
-  | `LEGACY_LDAP_URL`, `_BIND_DN`, `_PASSWORD`, `_BASE_DN`                | `my-ldap` (lldap) |
-  | `LEGACY_IMAP_HOST`, `_PORT`, `_SECURE`, `_USER`, `_PASSWORD`          | `my-greenmail`    |
+  | `LEGACY_SSH_HOST`, `_PORT`, `_USER`, `_PASSWORD`, `_HOST_FINGERPRINT` | `ly-openssh`      |
+  | `LEGACY_SFTP_*` (the same, with `_ROOT`)                              | `ly-openssh`      |
+  | `LEGACY_FTP_HOST`, `_PORT`, `_USER`, `_PASSWORD`, `_ROOT`             | `ly-ftp`          |
+  | `LEGACY_LDAP_URL`, `_BIND_DN`, `_PASSWORD`, `_BASE_DN`                | `ly-ldap` (lldap) |
+  | `LEGACY_IMAP_HOST`, `_PORT`, `_SECURE`, `_USER`, `_PASSWORD`          | `ly-greenmail`    |
   | none: SOAP runs only on its in-process server                         | none              |
 
 ## Before committing

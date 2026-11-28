@@ -476,7 +476,7 @@ export class LegacyImapMemory extends LegacyImap {
         op,
         keys,
         hint: 'LegacyImapMemory covers a subset of IMAP; its JSDoc lists what search, fetch and download understand.',
-        fix: 'Test this call against an IMAP server (LEGACY_IMAP_* with my-greenmail), or keep to the keys the memory covers.',
+        fix: 'Test this call against an IMAP server (LEGACY_IMAP_* with ly-greenmail), or keep to the keys the memory covers.',
       },
     );
   }

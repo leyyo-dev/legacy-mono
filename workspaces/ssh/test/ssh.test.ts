@@ -23,8 +23,8 @@ import {
 import { LEGACY_SSH_CONFIG, LegacySsh, type LegacySshOptions } from '@leyyo/legacy-ssh';
 import { FAKE_PASSWORD, FAKE_USER, startFakeSshServer, type FakeSshServer } from './server.ts';
 
-// The server suite runs when LEGACY_SSH_HOST is set (the my-openssh container: localhost, port
-// 2222, user yelmer), with _PORT, _USER and _PASSWORD; skipped otherwise. The fake server of
+// The server suite runs when LEGACY_SSH_HOST is set (the ly-openssh container: localhost, port
+// 32222, user yelmer), with _PORT, _USER and _PASSWORD; skipped otherwise. The fake server of
 // ./server.ts runs the same suite always.
 const env = testTool.envOf('LEGACY_SSH');
 const host = env['host'];

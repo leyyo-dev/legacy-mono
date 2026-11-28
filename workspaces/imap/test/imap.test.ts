@@ -22,15 +22,15 @@ import {
   type LegacyImapOptions,
 } from '@leyyo/legacy-imap';
 
-// The server tests run when LEGACY_IMAP_HOST is set (my-greenmail: 127.0.0.1, port 3993 with
-// _SECURE=true, or 3143 with _SECURE=false), with _PORT, _SECURE, _USER and _PASSWORD of the
+// The server tests run when LEGACY_IMAP_HOST is set (ly-greenmail: 127.0.0.1, port 33993 with
+// _SECURE=true, or 33143 with _SECURE=false), with _PORT, _SECURE, _USER and _PASSWORD of the leyyo
 // catalog's "Env" block; skipped otherwise. GreenMail's certificate is self-signed and its port
-// 3143 offers no STARTTLS, so the tests relax both through .native(...).
+// 33143 offers no STARTTLS, so the tests relax both through .native(...).
 const env = testTool.envOf('LEGACY_IMAP');
 const host = env['host'];
 const server: LegacyImapOptions = {
   host: host ?? '127.0.0.1',
-  port: Number(env['port'] ?? '3993'),
+  port: Number(env['port'] ?? '33993'),
   secure: env['secure'] !== 'false',
   user: env['user'] ?? 'yelmer',
   password: env['password'],

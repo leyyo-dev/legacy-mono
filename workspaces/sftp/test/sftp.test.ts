@@ -24,8 +24,8 @@ import {
   type FakeSshServer,
 } from '../../ssh/test/server.ts';
 
-// The server suite runs when LEGACY_SFTP_HOST is set (the my-openssh container: localhost, port
-// 2222, user yelmer, root leyyo-sftp), with _PORT, _USER, _PASSWORD and _ROOT; skipped otherwise.
+// The server suite runs when LEGACY_SFTP_HOST is set (the ly-openssh container: localhost, port
+// 32222, user yelmer, root leyyo-sftp), with _PORT, _USER, _PASSWORD and _ROOT; skipped otherwise.
 // The fake server of the SSH driver's tests runs the same suite always.
 const env = testTool.envOf('LEGACY_SFTP');
 const host = env['host'];

@@ -16,13 +16,13 @@ import {
 } from '@leyyo/legacy';
 import { LEGACY_LDAP_CONFIG, LegacyLdap, ldapts, type LegacyLdapOptions } from '@leyyo/legacy-ldap';
 
-// The server tests run when LEGACY_LDAP_URL is set (my-ldap, lldap: ldap://127.0.0.1:3890), with
-// _BIND_DN, _PASSWORD and _BASE_DN of the catalog's "Env" block; skipped otherwise. They need the
-// test user `ali` (password Fener77!!) of the container's bootstrap.
+// The server tests run when LEGACY_LDAP_URL is set (ly-ldap, lldap: ldap://127.0.0.1:33890), with
+// _BIND_DN, _PASSWORD and _BASE_DN of the leyyo catalog's "Env" block; skipped otherwise. They need
+// the test user `ali` (password Fener77!!) of the container's bootstrap.
 const env = testTool.envOf('LEGACY_LDAP');
 const url = env['url'];
 const server: LegacyLdapOptions = {
-  url: url ?? 'ldap://127.0.0.1:3890',
+  url: url ?? 'ldap://127.0.0.1:33890',
   bindDn: env['bindDn'],
   password: env['password'],
   baseDn: env['baseDn'],
