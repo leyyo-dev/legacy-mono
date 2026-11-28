@@ -32,7 +32,7 @@ const server: LegacyImapOptions = {
   host: host ?? '127.0.0.1',
   port: Number(env['port'] ?? '33993'),
   secure: env['secure'] !== 'false',
-  user: env['user'] ?? 'yelmer',
+  user: env['user'] ?? 'leyyo',
   password: env['password'],
 };
 const relaxed = { tls: { rejectUnauthorized: false }, doSTARTTLS: false } as const;
@@ -43,7 +43,7 @@ const offline: LegacyImapOptions = { host: '127.0.0.1', port: 1, user: 'u', pass
 const message = (subject: string): string =>
   [
     'From: Ada <ada@example.com>',
-    'To: yelmer@localhost',
+    'To: leyyo@localhost',
     `Subject: ${subject}`,
     'MIME-Version: 1.0',
     'Content-Type: multipart/mixed; boundary="b1"',

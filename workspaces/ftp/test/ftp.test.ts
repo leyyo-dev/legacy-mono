@@ -18,7 +18,7 @@ import {
 } from '@leyyo/legacy';
 import { basicFtp, LEGACY_FTP_CONFIG, LegacyFtp, type LegacyFtpOptions } from '@leyyo/legacy-ftp';
 
-// The server tests run when LEGACY_FTP_HOST is set (ly-ftp: 127.0.0.1, port 32121, yelmer), with
+// The server tests run when LEGACY_FTP_HOST is set (ly-ftp: 127.0.0.1, port 32121, leyyo), with
 // _PORT, _USER, _PASSWORD, _SECURITY and _ROOT as the server needs; skipped otherwise. They work
 // in a folder of their own below the root, which they create and remove.
 const env = testTool.envOf('LEGACY_FTP');

@@ -146,5 +146,5 @@ call instead of throwing at once. Its `native` is a basic-ftp client that never 
 ## Tests
 
 The server suite runs when `LEGACY_FTP_HOST` is set (the local container `ly-ftp`:
-`127.0.0.1`, port 32121, user `yelmer`, `LEGACY_FTP_ROOT=leyyo`) and is skipped otherwise; it works
+`127.0.0.1`, port 32121, user `leyyo`, `LEGACY_FTP_ROOT=leyyo`) and is skipped otherwise; it works
 in a folder of its own below the root.

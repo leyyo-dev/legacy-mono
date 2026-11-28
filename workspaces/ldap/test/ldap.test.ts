@@ -18,7 +18,7 @@ import { LEGACY_LDAP_CONFIG, LegacyLdap, ldapts, type LegacyLdapOptions } from '
 
 // The server tests run when LEGACY_LDAP_URL is set (ly-ldap, lldap: ldap://127.0.0.1:33890), with
 // _BIND_DN, _PASSWORD and _BASE_DN of the leyyo catalog's "Env" block; skipped otherwise. They need
-// the test user `ali` (password Fener77!!) of the container's bootstrap.
+// the test user `ali` (password Foobar123!!) of the container's bootstrap.
 const env = testTool.envOf('LEGACY_LDAP');
 const url = env['url'];
 const server: LegacyLdapOptions = {
@@ -279,7 +279,7 @@ describe.skipIf(url === undefined)('LDAP server', () => {
 
   test('[legacy-t112] authenticates a user on a client of its own', async () => {
     const db = await open('auth');
-    assert.equal(await db.authenticate(`uid=ali,${people}`, 'Fener77!!'), true);
+    assert.equal(await db.authenticate(`uid=ali,${people}`, 'Foobar123!!'), true);
     assert.equal(await db.authenticate(`uid=ali,${people}`, 'wrong'), false);
     assert.equal(await db.authenticate(`uid=nobody,${people}`, 'wrong'), false);
     // The service connection keeps its bind: it still reads as the service account.
