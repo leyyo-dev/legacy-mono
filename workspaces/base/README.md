@@ -67,6 +67,14 @@ A driver extends `LegacyBase`, which holds what drivers share: `isNetworkCode(co
 socket codes of a system that cannot be reached, for `errorClassOf`) and `warnOwned(native, keys)`
 (a warning for each setting of `.native(...)` the driver sets itself).
 
+A config reference the driver cannot read is a developer error with core's keys, the same in every
+area: `leyyo.core.config.no-config` when the setup is built (`.attach()`, or the start for a setup
+that is not attached) and the driver has no config, so it takes options only, or its config is not a
+`@Config` class (for a name other than `main`); `leyyo.core.config.wrong-config` when the options
+are read at start and the reference names another driver's config. Both carry `area` (`legacy`) and
+`name` (the connection) in their params; `wrong-config` adds `expected` and `actual`, the two config
+classes.
+
 Errors: `LegacyUnavailableError` (503: the system cannot be reached, the connection broke),
 `LegacyTimeoutError` (504: one operation timed out, or the system refused it for now),
 `LegacyAuthenticationError` (500: refused credentials or rights, a setup problem),
