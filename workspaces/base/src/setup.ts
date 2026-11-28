@@ -35,7 +35,7 @@ export interface LegacySetupLeyyo<D extends LegacyBase> {
   /**
    * Creates the connection without adding it to the pool, for a package that owns it: no
    * `attachGuard`, no name in `legacies`; the package opens and closes it.
-   * @throws {DeveloperError} `leyyo.legacy.missing-options`, `leyyo.legacy.no-config`,
+   * @throws {DeveloperError} `leyyo.legacy.missing-options`, `leyyo.core.config.no-config`,
    * `leyyo.core.setup.attached`.
    */
   build(): D;
@@ -140,7 +140,7 @@ export class LegacySetup<D extends LegacyBase, O extends object, C extends objec
    * Creates the connection and adds it to the pool; it opens at bootstrap.
    * @throws {DeveloperError} `leyyo.core.pool.attach-in-construction`,
    * `leyyo.core.pool.attach-from-package` (`attachGuard`), `leyyo.legacy.missing-options` without
-   * `.configure(...)`, `leyyo.legacy.no-config`, `leyyo.core.setup.attached`,
+   * `.configure(...)`, `leyyo.core.config.no-config`, `leyyo.core.setup.attached`,
    * `leyyo.legacy.duplicate-name` and the checks of the connection.
    */
   attach(): D {

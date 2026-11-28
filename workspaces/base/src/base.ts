@@ -295,7 +295,7 @@ export abstract class LegacyBase<
   /**
    * The options, resolved once: those given in code, or the values of the config, read after the
    * config is loaded. Drivers read them when they open, never in their constructor.
-   * @throws {ConfigLoadError}, {DeveloperError} `leyyo.legacy.wrong-config`.
+   * @throws {ConfigLoadError}, {DeveloperError} `leyyo.core.config.wrong-config`.
    */
   protected resolved(): O {
     if (this._legacyResolved === undefined) {
