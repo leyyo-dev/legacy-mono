@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/legacy-imap",
-  "version": "2.0.11",
+  "version": "2.0.12",
   "description": "The IMAP driver of the Leyyo legacy base, on imapflow: search, fetch, move and append the messages of a mailbox",
   "keywords": [
     "leyyo",
@@ -8,6 +8,7 @@
     "imap",
     "mail",
     "mailbox",
+    "experimental",
     "typescript",
     "x-be-component",
     "x-mr-child"
