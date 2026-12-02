@@ -205,6 +205,30 @@ describe('fake SSH server', () => {
       assert.equal((refused as DeveloperError).code, 'leyyo.legacy.ssh.host-key-unchecked');
     });
 
+    test('[legacy-t203] isHostKeyUnchecked is refused while the environment is not stated', async () => {
+      const saved = { DEPLOY_ENV: process.env['DEPLOY_ENV'], NODE_ENV: process.env['NODE_ENV'] };
+      // Vitest sets NODE_ENV=test: the process states an environment too.
+      Reflect.deleteProperty(process.env, 'DEPLOY_ENV');
+      Reflect.deleteProperty(process.env, 'NODE_ENV');
+      config.load({ sources: [testTool.source({}, 'env')] });
+      try {
+        const unchecked = LegacySsh.create('unstated')
+          .configure({ ...optionsOf(), hostFingerprint: undefined, isHostKeyUnchecked: true })
+          .attach();
+        const refused = await testTool.rejectionOf(unchecked.connect());
+        assert.equal((refused as DeveloperError).code, 'leyyo.legacy.ssh.host-key-unchecked');
+      } finally {
+        config.$testReset();
+        for (const [key, value] of Object.entries(saved)) {
+          if (value === undefined) {
+            Reflect.deleteProperty(process.env, key);
+          } else {
+            process.env[key] = value;
+          }
+        }
+      }
+    });
+
     test('[legacy-t187] a refused port is LegacyUnavailableError', async () => {
       const ssh = LegacySsh.create('refused')
         .configure({ ...optionsOf(), port: 1 })

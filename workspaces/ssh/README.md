@@ -81,7 +81,9 @@ within 5 seconds (it went silent) gets its socket destroyed, with a warning.
 (`leyyo.legacy.ssh.missing-host-fingerprint`): anyone on the network path could pose as the server.
 Only on a developer machine (`IS_LOCAL=true`) or with `DEPLOY_ENV=development`,
 `isHostKeyUnchecked: true` takes any host key and logs a warning with the fingerprint seen once;
-anywhere else it stops the connection too (`leyyo.legacy.ssh.host-key-unchecked`).
+anywhere else it stops the connection too (`leyyo.legacy.ssh.host-key-unchecked`). The environment
+is `deployment.environment` of `@leyyo/core`: a process that states neither `DEPLOY_ENV` nor
+`NODE_ENV` counts as production, so it checks the host key.
 
 `.native(...)` takes ssh2's `ConnectConfig` without what the options set (`host`, `port`,
 `username`, `password`, `privateKey`, `passphrase`, `hostVerifier`, `hostHash`, `readyTimeout`):

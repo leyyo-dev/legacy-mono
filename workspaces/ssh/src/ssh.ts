@@ -1,6 +1,13 @@
 import { createHash } from 'node:crypto';
 import { Readable } from 'node:stream';
-import { CommonConfig, config, DeveloperError, logger, type HookSet } from '@leyyo/core';
+import {
+  CommonConfig,
+  config,
+  deployment,
+  DeveloperError,
+  logger,
+  type HookSet,
+} from '@leyyo/core';
 import {
   LegacyAuthenticationError,
   LegacyBase,
@@ -444,15 +451,15 @@ export class LegacySsh<O extends LegacySshOptions = LegacySshOptions> extends Le
 
   /**
    * Whether the application runs on a developer machine or in development; `false` before the
-   * config is loaded.
+   * config is loaded. The environment is `deployment.environment`, `production` until `DEPLOY_ENV`
+   * or `NODE_ENV` states it, never `CommonConfig.deployEnv`, which falls back to `development`.
    */
   private _isDevelopment(): boolean {
     try {
       if (!config.isLoaded) {
         return false;
       }
-      const { isLocal, deployEnv } = config.get(CommonConfig);
-      return isLocal || deployEnv === 'development';
+      return config.get(CommonConfig).isLocal || deployment.environment === 'development';
     } catch {
       return false;
     }

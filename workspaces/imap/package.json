@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/legacy-imap",
-  "version": "2.0.12",
+  "version": "2.0.13",
   "description": "The IMAP driver of the Leyyo legacy base, on imapflow: search, fetch, move and append the messages of a mailbox",
   "keywords": [
     "leyyo",
@@ -62,11 +62,11 @@
     "x:type": "tsc --noEmit"
   },
   "peerDependencies": {
-    "@leyyo/core": "^2.0.3",
+    "@leyyo/core": "^2.0.137",
     "@leyyo/legacy": "^2.0.0"
   },
   "devDependencies": {
-    "@leyyo/core": "^2.0.3",
+    "@leyyo/core": "^2.0.137",
     "@leyyo/legacy": "*"
   },
   "dependencies": {

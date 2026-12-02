@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/legacy-ssh",
-  "version": "2.0.11",
+  "version": "2.0.12",
   "description": "The SSH driver of the Leyyo legacy base, on ssh2: commands on a remote server over one kept-open SSH connection",
   "keywords": [
     "leyyo",
@@ -62,11 +62,11 @@
     "x:type": "tsc --noEmit"
   },
   "peerDependencies": {
-    "@leyyo/core": "^2.0.0",
+    "@leyyo/core": "^2.0.137",
     "@leyyo/legacy": "^2.0.0"
   },
   "devDependencies": {
-    "@leyyo/core": "^2.0.0",
+    "@leyyo/core": "^2.0.137",
     "@leyyo/legacy": "*"
   },
   "dependencies": {
