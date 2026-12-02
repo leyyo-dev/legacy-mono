@@ -8,6 +8,7 @@ export {
   type LegacyOptions,
   type LegacySettings,
 } from './base.ts';
+export { LEGACY_CONFIG, LegacyConfig } from './config/legacy.config.ts';
 export { LegacyAuthenticationError } from './legacy-authentication.error.ts';
 export { LegacyConflictError } from './legacy-conflict.error.ts';
 export { LegacyNotFoundError } from './legacy-not-found.error.ts';
@@ -25,6 +26,7 @@ export {
   type LegacyDownloadGuardOptions,
 } from './download-guard.ts';
 export { LegacyHost } from './host.ts';
+export { LegacyLibrary } from './library.ts';
 export type { LegacyHook } from './hooks.ts';
 export { InjectLegacy } from './inject.ts';
 export {

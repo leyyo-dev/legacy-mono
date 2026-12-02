@@ -14,5 +14,3 @@ export {
   type LegacyImapNative,
   type LegacyImapQuery,
 } from './imap.ts';
-// The only imapflow of the process; applications import it from here.
-export * as imapflow from 'imapflow';

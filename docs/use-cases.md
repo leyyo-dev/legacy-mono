@@ -18,7 +18,8 @@ by hand around `ldapts`, `ssh2` or `imapflow`.
 
 **What Leyyo offers.** `@leyyo/legacy` and six drivers (`-ssh`, `-sftp`, `-ftp`, `-ldap`,
 `-soap`, `-imap`), set up and injected like every Leyyo data source: a named connection, opened
-at bootstrap and closed at shutdown, in the pool `legacies` and in DI.
+on its first operation (at bootstrap when it is eager) and closed at shutdown, in the pool
+`legacies` and in DI.
 
 ```ts
 LegacySftp.create('inbox').configure(LEGACY_SFTP_CONFIG).attach(); // LEGACY_SFTP_INBOX_*
@@ -137,7 +138,7 @@ service.
 **In NestJS.** `nestjs-soap` registers a `soap` client as a provider; the faults and statuses are
 the library's.
 
-**What Leyyo offers.** `LegacySoap` reads the WSDL at bootstrap, lists its `operations()` and
+**What Leyyo offers.** `LegacySoap` reads the WSDL when it opens, lists its `operations()` and
 calls one by name with `call(operation, args)`. A client fault is a `LegacyRequestError`, a server
 fault a `LegacySystemError`, a status or a network error one of the other classes.
 

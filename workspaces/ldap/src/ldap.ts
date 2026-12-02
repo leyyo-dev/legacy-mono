@@ -14,17 +14,9 @@ import {
   type LegacySettings,
   type LegacyHook,
 } from '@leyyo/legacy';
-import {
-  Change,
-  Client,
-  FilterParser,
-  type Filter,
-  InvalidCredentialsError,
-  ResultCodeError,
-  type ClientOptions,
-  type Entry,
-} from 'ldapts';
+import type { Change, Client, ClientOptions, Entry, Filter } from 'ldapts';
 import { LegacyLdapConfig, type LegacyLdapOptions } from './config/ldap.config.ts';
+import { ldaptsLibrary } from './library.ts';
 import type { LegacyLdapScope } from './legacy-ldap-scope.ts';
 
 /** The keys of ldapts' `ClientOptions` that the options of the connection set. */
@@ -189,7 +181,7 @@ export class LegacyLdap extends LegacyBase<Client, LegacyLdapOptions> {
   ): Promise<LegacyLdapEntry[]> {
     const base = this._baseOf(options);
     return await this.run('search', async (native) => {
-      const parsed = this._parse(filter);
+      const parsed = await this._parse(filter);
       await this._ready(native);
       const { searchEntries } = await native.search(base, {
         filter: parsed,
@@ -217,7 +209,7 @@ export class LegacyLdap extends LegacyBase<Client, LegacyLdapOptions> {
   ): Promise<LegacyLdapEntry | undefined> {
     const base = this._baseOf(options);
     return await this.run('find-one', async (native) => {
-      const parsed = this._parse(filter);
+      const parsed = await this._parse(filter);
       await this._ready(native);
       const { searchEntries } = await native.search(base, {
         filter: parsed,
@@ -241,7 +233,8 @@ export class LegacyLdap extends LegacyBase<Client, LegacyLdapOptions> {
       if (dn === '' || password === '') {
         return false;
       }
-      const client = this._client();
+      const { InvalidCredentialsError } = await ldaptsLibrary.load();
+      const client = await this._client();
       try {
         await this._secure(client);
         await client.bind(dn, password);
@@ -282,8 +275,9 @@ export class LegacyLdap extends LegacyBase<Client, LegacyLdapOptions> {
    */
   modify(dn: string, changes: Change | readonly Change[]): Promise<void> {
     return this.run('modify', async (native) => {
+      const library = await ldaptsLibrary.load();
       await this._ready(native);
-      await native.modify(dn, changes instanceof Change ? changes : [...changes]);
+      await native.modify(dn, changes instanceof library.Change ? changes : [...changes]);
     });
   }
 
@@ -343,7 +337,7 @@ export class LegacyLdap extends LegacyBase<Client, LegacyLdapOptions> {
     }
     const library = (this.library ?? {}) as Partial<ClientOptions>;
     this.warnOwned(library, OWN_KEYS);
-    const client = this._client();
+    const client = await this._client();
     try {
       await this._prepare(client);
     } catch (e) {
@@ -364,7 +358,9 @@ export class LegacyLdap extends LegacyBase<Client, LegacyLdapOptions> {
   }
 
   protected errorClassOf(e: unknown): LegacyErrorClass | undefined {
-    if (e instanceof ResultCodeError) {
+    // An error of ldapts exists only once its open loaded it.
+    const library = ldaptsLibrary.loaded;
+    if (library !== undefined && e instanceof library.ResultCodeError) {
       return RESULT_CODES[e.code];
     }
     if (!(e instanceof Error)) {
@@ -383,9 +379,13 @@ export class LegacyLdap extends LegacyBase<Client, LegacyLdapOptions> {
     return FILTER_MESSAGE.test(e.message) ? LegacyRequestError : undefined;
   }
 
-  /** A new client of ldapts from the options and `.native(...)`; not connected yet. */
-  private _client(): Client {
+  /**
+   * A new client of ldapts from the options and `.native(...)`; not connected yet. The library
+   * loads with the first open, so importing the driver loads nothing.
+   */
+  private async _client(): Promise<Client> {
     const { url, connectTimeoutMs, timeoutMs } = this.resolved();
+    const { Client } = await ldaptsLibrary.load();
     return new Client({
       ...(this.library as LegacyLdapNative | undefined),
       url,
@@ -428,8 +428,12 @@ export class LegacyLdap extends LegacyBase<Client, LegacyLdapOptions> {
   }
 
   /** A filter text parsed before the search, so a wrong one fails without the network. */
-  private _parse(filter: LegacyLdapFilter): Filter {
-    return typeof filter === 'string' ? FilterParser.parseString(filter) : filter;
+  private async _parse(filter: LegacyLdapFilter): Promise<Filter> {
+    if (typeof filter !== 'string') {
+      return filter;
+    }
+    const { FilterParser } = await ldaptsLibrary.load();
+    return FilterParser.parseString(filter);
   }
 
   /**

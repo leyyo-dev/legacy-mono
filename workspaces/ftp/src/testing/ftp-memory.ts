@@ -34,6 +34,12 @@ export class LegacyFtpMemorySetup extends LegacySetup<
  * connects, so code that talks FTP through it directly is not covered.
  */
 export class LegacyFtpMemory extends LegacyFtp {
+  /**
+   * Opens at start by default (the leyyo `dsr.3.8` rule): it opens nothing real, so its `native`
+   * reads right after the start; `eager: false` still leaves it for its first operation.
+   */
+  static override defaultEager = true;
+
   /** The files of the server. */
   readonly files: LegacyFilesMemory;
 

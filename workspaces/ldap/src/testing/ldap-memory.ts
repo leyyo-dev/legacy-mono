@@ -75,6 +75,12 @@ const PASSWORD = 'userpassword';
  * `LegacyRequestError`. It opens no socket: its `native` is an ldapts client that never connects.
  */
 export class LegacyLdapMemory extends LegacyLdap {
+  /**
+   * Opens at start by default (the leyyo `dsr.3.8` rule): it opens nothing real, so its `native`
+   * reads right after the start; `eager: false` still leaves it for its first operation.
+   */
+  static override defaultEager = true;
+
   /** The entries by normalized DN. */
   private readonly _entries = new Map<string, MemoryEntry>();
 

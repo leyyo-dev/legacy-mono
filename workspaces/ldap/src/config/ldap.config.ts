@@ -45,4 +45,9 @@ export class LegacyLdapConfig implements LegacyLdapOptions {
   @Field('leyyo.core.Integer | undefined') connectTimeoutMs: number | undefined;
   /** `LEGACY_LDAP_TIMEOUT_MS`: how long one operation may take; 30 s when missing, `0` for no limit. */
   @Field('leyyo.core.Integer | undefined') timeoutMs: number | undefined;
+  /**
+   * `LEGACY_LDAP_EAGER`: whether the connection opens at start; off when missing, so it opens on its first
+   * operation. `LEGACY_EAGER` wins over it.
+   */
+  @Field('boolean | undefined') eager: boolean | undefined;
 }

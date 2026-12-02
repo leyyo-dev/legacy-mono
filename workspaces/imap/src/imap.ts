@@ -16,17 +16,17 @@ import {
   type LegacySettings,
   type LegacyHook,
 } from '@leyyo/legacy';
-import {
-  AuthenticationFailure,
+import type {
+  FetchMessageObject,
+  FetchQueryObject,
   ImapFlow,
-  type FetchMessageObject,
-  type FetchQueryObject,
-  type ImapFlowOptions,
-  type ListResponse,
-  type Logger,
-  type SearchObject,
+  ImapFlowOptions,
+  ListResponse,
+  Logger,
+  SearchObject,
 } from 'imapflow';
 import { LegacyImapConfig, type LegacyImapOptions } from './config/imap.config.ts';
+import { imapflowLibrary } from './library.ts';
 
 /** The keys of imapflow's options that the options of the connection set. */
 const OWN_KEYS = ['host', 'port', 'secure', 'auth', 'connectionTimeout', 'socketTimeout'] as const;
@@ -429,7 +429,9 @@ export class LegacyImap extends LegacyBase<ImapFlow, LegacyImapOptions> {
   }
 
   protected errorClassOf(e: unknown): LegacyErrorClass | undefined {
-    if (e instanceof AuthenticationFailure) {
+    // An error of imapflow exists only once its open loaded it.
+    const library = imapflowLibrary.loaded;
+    if (library !== undefined && e instanceof library.AuthenticationFailure) {
       return LegacyAuthenticationError;
     }
     if (!(e instanceof Error)) {
@@ -626,6 +628,8 @@ export class LegacyImap extends LegacyBase<ImapFlow, LegacyImapOptions> {
       this.resolved();
     const library = (this.library ?? {}) as LegacyImapNative;
     const isSecure = secure ?? true;
+    // The library loads with the first open, so importing the driver loads nothing.
+    const { ImapFlow } = await imapflowLibrary.load();
     const flow = new ImapFlow({
       ...library,
       logger: this._logger(library.logger === false ? undefined : library.logger),

@@ -66,7 +66,7 @@ export interface LegacySshOptions extends LegacyOptions {
 /**
  * The fields of an SSH driver's config: `<PREFIX>_HOST`, `_PORT`, `_USER`, `_PASSWORD`,
  * `_PRIVATE_KEY`, `_PASSPHRASE`, `_HOST_FINGERPRINT`, `_IS_HOST_KEY_UNCHECKED`,
- * `_CONNECT_TIMEOUT_MS`, `_TIMEOUT_MS`, `_KEEPALIVE_INTERVAL_MS` and `_KEEPALIVE_COUNT_MAX`. The config of every driver over SSH extends it under its
+ * `_CONNECT_TIMEOUT_MS`, `_TIMEOUT_MS`, `_KEEPALIVE_INTERVAL_MS`, `_KEEPALIVE_COUNT_MAX` and `_EAGER`. The config of every driver over SSH extends it under its
  * own `@Config` (`dsr.5.7`). ssh2 reads no environment variable, so there are no aliases.
  */
 export class LegacySshCommonConfig implements LegacySshOptions {
@@ -94,6 +94,11 @@ export class LegacySshCommonConfig implements LegacySshOptions {
   @Field('leyyo.core.Integer | undefined') keepaliveIntervalMs: number | undefined;
   /** How many unanswered keepalives drop the connection; 3 when missing. */
   @Field('leyyo.core.Integer | undefined') keepaliveCountMax: number | undefined;
+  /**
+   * ``_EAGER` (`LEGACY_SSH_EAGER`, `LEGACY_SFTP_EAGER`)`: whether the connection opens at start; off when missing, so it opens on its first
+   * operation. `LEGACY_EAGER` wins over it.
+   */
+  @Field('boolean | undefined') eager: boolean | undefined;
 }
 
 /**

@@ -15,12 +15,8 @@ import {
   LegacyUnavailableError,
   legacies,
 } from '@leyyo/legacy';
-import {
-  LEGACY_IMAP_CONFIG,
-  LegacyImap,
-  imapflow,
-  type LegacyImapOptions,
-} from '@leyyo/legacy-imap';
+import { LEGACY_IMAP_CONFIG, LegacyImap, type LegacyImapOptions } from '@leyyo/legacy-imap';
+import { imapflow } from '@leyyo/legacy-imap/sdk';
 
 // The server tests run when LEGACY_IMAP_HOST is set (ly-greenmail: 127.0.0.1, port 33993 with
 // _SECURE=true, or 33143 with _SECURE=false), with _PORT, _SECURE, _USER and _PASSWORD of the leyyo
@@ -69,6 +65,14 @@ afterEach(() => {
 });
 
 describe('IMAP without a server', () => {
+  // The driver loads imapflow on its first open (a refused one here); the errors of the library
+  // that the mapping tests create exist for the driver from then on.
+  beforeAll(async () => {
+    const loader = LegacyImap.create('library-load').configure(offline).attach();
+    await loader.connect().catch(() => undefined);
+    legacies.$testReset();
+  });
+
   test('[legacy-t76] a password or an access token is required', async () => {
     const db = LegacyImap.create('no-credentials').configure({ host: 'x', user: 'u' }).attach();
     await assert.rejects(

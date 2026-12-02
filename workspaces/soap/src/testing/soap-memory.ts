@@ -71,6 +71,12 @@ interface FaultAnswer {
  * soap client; code that uses it directly is not covered.
  */
 export class LegacySoapMemory extends LegacySoap {
+  /**
+   * Opens at start by default (the leyyo `dsr.3.8` rule): it opens nothing real, so its `native`
+   * reads right after the start; `eager: false` still leaves it for its first operation.
+   */
+  static override defaultEager = true;
+
   /** The calls taken, in order. */
   readonly calls: LegacySoapMemoryCall[] = [];
   private readonly _handlers = new Map<string, LegacySoapMemoryHandler>();

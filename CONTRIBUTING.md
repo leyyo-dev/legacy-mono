@@ -25,8 +25,15 @@ package's `src/namespace.ts` (`FQN.of('X')`, prefix `leyyo.legacy`), made with `
   opens, never in its constructor, and runs every public operation through `run(op, ...)` (open
   check, error mapping, metrics). `op` is a fixed word, never a path, a command or a filter.
 - `@leyyo/legacy-sftp` builds on `@leyyo/legacy-ssh` (`dsr.5.7`: its own config, no fallback).
-- The library of a driver is installed by that driver only and re-exported from it (`ssh2`,
-  `basicFtp`, `ldapts`, `soap`, `imapflow`).
+- The library of a driver is installed by that driver only and re-exported only from its `/sdk`
+  entry (`ssh2`, `basicFtp`, `ldapts`, `soap`, `imapflow`), never from its main entry: the driver
+  loads it when its connection opens (`LegacyLibrary` of the base, `await import(...)`), and its
+  sources import only its types (`import type`).
+- A connection opens on its first operation (`static direction` `outbound`, `connections.start`,
+  `dsr.3.8`) unless it is eager (`eager: true`, `LEGACY_<DRIVER>_EAGER`, `LEGACY_EAGER`); `run(op,
+...)` and `ping()` open it (`ensureNative`). The memory doubles are eager by default
+  (`static defaultEager = true`). A test that needs the connection open at start configures
+  `eager: true`.
 - The base sends the hooks of `legacies.hook(...)` (`docs/hooks.md` of leyyo/common-mono):
   `connect()` calls `sourceHookTool.opened` after a successful open and `close()` calls
   `sourceHookTool.closed`, with the settings and the `.native(...)` the base keeps; drivers only

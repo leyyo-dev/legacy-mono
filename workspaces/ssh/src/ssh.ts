@@ -20,8 +20,9 @@ import {
   type LegacySettings,
   type LegacyHook,
 } from '@leyyo/legacy';
-import { Client, type ClientChannel, type ConnectConfig } from 'ssh2';
+import type { Client, ClientChannel, ConnectConfig } from 'ssh2';
 import { LegacySshConfig, type LegacySshOptions } from './config/ssh.config.ts';
+import { ssh2Library } from './library.ts';
 
 /**
  * The library's own options of `.native(...)`: ssh2's `ConnectConfig` (algorithms, keepalive, an
@@ -184,6 +185,8 @@ export class LegacySsh<O extends LegacySshOptions = LegacySshOptions> extends Le
   protected async open(): Promise<Client> {
     this._isClosing = false;
     this._config = undefined;
+    // The library loads with the first open, so importing the driver loads nothing.
+    const { Client } = await ssh2Library.load();
     const client = new Client();
     // An error comes with a close, and the close handler reports the drop. A connect reports its
     // own error, so only an error of a ready connection is logged here (with the error itself,

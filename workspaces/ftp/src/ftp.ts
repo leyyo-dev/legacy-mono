@@ -21,15 +21,9 @@ import {
   type LegacyWriteOptions,
   type LegacyHook,
 } from '@leyyo/legacy';
-import {
-  Client,
-  FileType,
-  FTPError,
-  type AccessOptions,
-  type ClientOptions,
-  type FileInfo,
-} from 'basic-ftp';
+import type { AccessOptions, Client, ClientOptions, FileInfo, FileType, FTPError } from 'basic-ftp';
 import { LegacyFtpConfig, type LegacyFtpOptions } from './config/ftp.config.ts';
+import { basicFtpLibrary } from './library.ts';
 
 /**
  * The library's own options of `.native(...)`: the TLS options of FTPS (`secureOptions`: a CA,
@@ -89,12 +83,16 @@ const TIMEOUT = 'Timeout (';
  */
 const MAX_LEFTOVERS = 100;
 
-/** The file types of basic-ftp's listings. */
+/**
+ * The file types of basic-ftp's listings, by the values of its `FileType` (`Unknown`, `File`,
+ * `Directory`, `SymbolicLink`); written out, so the driver needs no value of the library before it
+ * opens.
+ */
 const TYPES: Readonly<Record<FileType, LegacyFileType>> = {
-  [FileType.Unknown]: 'other',
-  [FileType.File]: 'file',
-  [FileType.Directory]: 'directory',
-  [FileType.SymbolicLink]: 'symlink',
+  0: 'other',
+  1: 'file',
+  2: 'directory',
+  3: 'symlink',
 };
 
 /** The entry of the root of a connection. */
@@ -389,6 +387,8 @@ export class LegacyFtp extends LegacyBase<Client, LegacyFtpOptions> implements L
         connection: this.name,
       });
     }
+    // The library loads with the first open, so importing the driver loads nothing.
+    const { Client } = await basicFtpLibrary.load();
     const client = new Client(timeoutMs, clientOptions);
     try {
       await this._login(client);
@@ -419,7 +419,7 @@ export class LegacyFtp extends LegacyBase<Client, LegacyFtpOptions> implements L
   }
 
   protected errorClassOf(e: unknown): LegacyErrorClass | undefined {
-    if (e instanceof FTPError) {
+    if (this._isFtpError(e)) {
       return CODES[e.code];
     }
     const code = (e as { code?: unknown } | null)?.code;
@@ -555,7 +555,7 @@ export class LegacyFtp extends LegacyBase<Client, LegacyFtpOptions> implements L
         await client.remove(absolute);
         this._leftovers.delete(absolute);
       } catch (e) {
-        if (e instanceof FTPError) {
+        if (this._isFtpError(e)) {
           this._leftovers.delete(absolute);
           if (e.code !== 550) {
             log.warn('The temporary file of a failed upload could not be removed', e, {
@@ -587,7 +587,7 @@ export class LegacyFtp extends LegacyBase<Client, LegacyFtpOptions> implements L
     );
     if (size !== undefined) {
       const modifiedAt = await client.lastMod(absolute).catch((e: unknown) => {
-        if (e instanceof FTPError) {
+        if (this._isFtpError(e)) {
           return undefined;
         }
         throw e;
@@ -696,6 +696,12 @@ export class LegacyFtp extends LegacyBase<Client, LegacyFtpOptions> implements L
 
   /** Whether an error is an FTP reply with one of the codes. */
   private _isCode(e: unknown, ...codes: number[]): boolean {
-    return e instanceof FTPError && codes.includes(e.code);
+    return this._isFtpError(e) && codes.includes(e.code);
+  }
+
+  /** Whether an error is an FTP reply of basic-ftp; none before the library is loaded. */
+  private _isFtpError(e: unknown): e is FTPError {
+    const library = basicFtpLibrary.loaded;
+    return library !== undefined && e instanceof library.FTPError;
   }
 }

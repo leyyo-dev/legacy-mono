@@ -10,11 +10,11 @@ import type {
 import { LegacyFilesMemory } from '@leyyo/legacy/testing';
 import {
   LegacySshSetup,
-  ssh2,
   type LegacySshExecResult,
   type LegacySshNative,
   type Ssh2,
 } from '@leyyo/legacy-ssh';
+import { ssh2 } from '@leyyo/legacy-ssh/sdk';
 import { LegacySftpConfig, type LegacySftpOptions } from '../config/sftp.config.ts';
 import { LegacySftp, type LegacySftpLeyyo } from '../sftp.ts';
 
@@ -36,6 +36,12 @@ export class LegacySftpMemorySetup extends LegacySshSetup<LegacySftpOptions, Leg
  * an ssh2 client that never connects.
  */
 export class LegacySftpMemory extends LegacySftp {
+  /**
+   * Opens at start by default (the leyyo `dsr.3.8` rule): it opens nothing real, so its `native`
+   * reads right after the start; `eager: false` still leaves it for its first operation.
+   */
+  static override defaultEager = true;
+
   /** The files of the server. */
   readonly files: LegacyFilesMemory;
   private _memoryLeyyo: LegacySftpLeyyo | undefined;
@@ -69,6 +75,7 @@ export class LegacySftpMemory extends LegacySftp {
       this._memoryLeyyo = {
         options: () => base.options(),
         library: base.library,
+        isEager: () => base.isEager(),
         channel: () => Promise.reject(this._unsupported('channel')),
       };
     }

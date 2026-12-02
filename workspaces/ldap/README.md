@@ -84,7 +84,7 @@ object. **Never put a value of a user into a filter text by hand**: build the te
 `false` for an empty password without asking the server (LDAP takes it as an anonymous bind).
 
 ```ts
-import { ldapts } from '@leyyo/legacy-ldap';
+import { ldapts } from '@leyyo/legacy-ldap/sdk'; // ldapts loads when the connection opens
 
 const user = await ldap.findOne(ldapts.escapeFilter`(&(objectClass=person)(uid=${name}))`);
 const same = await ldap.findOne(new ldapts.EqualityFilter({ attribute: 'uid', value: name }));

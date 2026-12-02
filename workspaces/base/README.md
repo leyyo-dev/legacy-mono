@@ -37,7 +37,7 @@ import { LEGACY_SFTP_CONFIG, LegacySftp } from '@leyyo/legacy-sftp';
 
 LegacySftp.create('partner') // `main` without a name
   .configure(LEGACY_SFTP_CONFIG) // LEGACY_SFTP_PARTNER_*, or the options themselves
-  .attach(); // opens at bootstrap, closes at shutdown
+  .attach(); // opens on its first operation, closes at shutdown
 
 @Injectable()
 class InvoiceImport {
@@ -53,14 +53,14 @@ class InvoiceImport {
 }
 ```
 
-| Member                                              | What it does                                             |
-| --------------------------------------------------- | -------------------------------------------------------- |
-| `connect()`, `close()`                              | the lifecycle calls them (`LegacyHost`)                  |
-| `ping()`                                            | the health check, the driver's cheapest call             |
-| `native`, `mapError(e, op?)`                        | the library's client; its errors turned into the classes |
-| `legacies.get(name?)`, `legacies.get(Class, name?)` | the connection of a name, typed by its class             |
+| Member                                              | What it does                                                    |
+| --------------------------------------------------- | --------------------------------------------------------------- |
+| `connect()`, `close()`                              | the lifecycle calls them (`LegacyHost`), or the first operation |
+| `ping()`                                            | the health check, the driver's cheapest call                    |
+| `native`, `mapError(e, op?)`                        | the library's client; its errors turned into the classes        |
+| `legacies.get(name?)`, `legacies.get(Class, name?)` | the connection of a name, typed by its class                    |
 
-The options every driver shares are `connectTimeoutMs` and `timeoutMs`. Each driver gives them a
+The options every driver shares are `connectTimeoutMs`, `timeoutMs` and `eager` (below). Each driver gives the timeouts a
 default (its README lists them): a generous ceiling that only stops waiting forever on a system
 that went silent, never one that cuts normal work short; `0` turns a limit off. The file transfer drivers
 (SFTP, FTP) implement `LegacyFiles` (`list`, `stat`, `exists`, `read`, `readStream`, `write`,
@@ -68,7 +68,9 @@ that went silent, never one that cuts normal work short; `0` turns a limit off. 
 
 A driver extends `LegacyBase`, which holds what drivers share: `isNetworkCode(code)` (Node's
 socket codes of a system that cannot be reached, for `errorClassOf`) and `warnOwned(native, keys)`
-(a warning for each setting of `.native(...)` the driver sets itself).
+(a warning for each setting of `.native(...)` the driver sets itself). It loads its library with a
+`LegacyLibrary` (`new LegacyLibrary(() => import('basic-ftp'))`): `load()` in `open`, `loaded` in
+`errorClassOf`, so nothing of the library is imported before the connection opens.
 
 A config reference the driver cannot read is a developer error with core's keys, the same in every
 area: `leyyo.core.config.no-config` when the setup is built (`.attach()`, or the start for a setup
@@ -120,9 +122,41 @@ A hook runs after the work and is never awaited by it; a failing hook is logged 
 never fails `connect` or `close`. Nothing is built while no hook is attached. Only the application
 attaches.
 
+## When a connection opens
+
+A legacy driver only sends requests (`static direction` of `LegacyBase`: `outbound`, the
+`ConnectionDirection` of `@leyyo/core`), so its connection opens on its first operation, not at
+bootstrap (`connections.start` of `@leyyo/core`, the leyyo `dsr.3.8` rule). Its driver loads its
+library there (`await import(...)`): importing a driver loads nothing, and the library is re-exported
+only from the driver's `/sdk` entry (`import { ssh2 } from '@leyyo/legacy-ssh/sdk'`, `basicFtp`,
+`ldapts`, `imapflow`, `soap`).
+
+- The host still reads and checks the config of every connection at bootstrap: a missing or wrong
+  key stops the start, opened or not.
+- Concurrent first operations share one open. One whose open fails fails with the mapped error
+  (`op: 'connect'`), and the next operation tries again; an optional connection is marked down
+  and tried again in the background.
+- The health check of a connection that never opened answers `UP` with `{ connection: 'idle' }`
+  and asks nothing; after the first operation it asks the system.
+- At shutdown only the connections that opened are closed; after it no operation opens one again.
+- `native` before the first operation is a `DeveloperError` (`leyyo.legacy.not-open`); `await
+connection.connect()` opens it by hand.
+- The start logs `connection left for its first use` once per connection, and the first open
+  `connection opened on its first use`.
+
+`eager: true` in `.configure(...)`, the connection's `LEGACY_<DRIVER>_EAGER` (`LEGACY_FTP_EAGER`,
+`LEGACY_SFTP_REPORTS_EAGER`) or `LEGACY_EAGER` for every legacy connection (it wins over the other
+two) opens it at bootstrap again. The memory doubles of `/testing` are eager by default;
+`eager: false` leaves one for its first operation.
+
+**A behaviour change** (sql-22, 2026-12-02): a system that is down or a wrong secret no longer
+stops the start; the first operation fails instead. `eager: true` (or `LEGACY_EAGER=true`) brings
+back the failed start.
+
 ## Optional connections
 
-Every connection is required: one that cannot open at bootstrap stops the start. A connection
+Every connection is required: one that cannot open stops the start when it is eager, and fails
+its operations when it opens on its first operation. A connection
 the application can run without says so where it is defined:
 
 ```ts

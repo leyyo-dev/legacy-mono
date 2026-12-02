@@ -22,5 +22,3 @@ export {
   type LegacySoapResult,
   type LegacySoapTls,
 } from './soap.ts';
-// The only soap library of the process; applications import it from here.
-export * as soap from 'soap';

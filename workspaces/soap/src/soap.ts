@@ -15,14 +15,15 @@ import {
   type LegacySettings,
   type LegacyHook,
 } from '@leyyo/legacy';
-import { createClientAsync, WSSecurity, type Client, type IOptions } from 'soap';
+import type { Client, IOptions } from 'soap';
 import {
   LegacySoapConfig,
   type LegacySoapConf,
   type LegacySoapHeader,
   type LegacySoapOptions,
 } from './config/soap.config.ts';
-import { SoapTransport } from './soap-transport.ts';
+import { soapLibrary } from './library.ts';
+import type { SoapTransport } from './soap-transport.ts';
 
 /**
  * The client certificate of mutual TLS and the authorities the server's certificate is checked
@@ -227,6 +228,8 @@ export class LegacySoap extends LegacyBase<Client, LegacySoapOptions, LegacySoap
 
   /**
    * The services, ports and operations of the WSDL, with the shapes of their input and output.
+   * Synchronous, so it never opens the connection: it reads the WSDL of a connection that opened
+   * (a first `call`, `await connect()`, or `eager: true`).
    * @throws {LegacyUnavailableError} when the connection is not open.
    */
   operations(): readonly LegacySoapOperation[] {
@@ -291,6 +294,10 @@ export class LegacySoap extends LegacyBase<Client, LegacySoapOptions, LegacySoap
             Authorization: `Basic ${Buffer.from(`${user ?? ''}:${password ?? ''}`).toString('base64')}`,
           }
         : {};
+    // The library (and the transport built on its HTTP client) loads with the first open, so
+    // importing the driver loads nothing.
+    const { createClientAsync, WSSecurity } = await soapLibrary.load();
+    const { SoapTransport } = await import('./soap-transport.ts');
     const transport = new SoapTransport(library, {
       headers: { ...options.headers, ...basic },
       wsdlUrl,

@@ -77,4 +77,9 @@ export class LegacySoapConfig implements LegacySoapConf {
   @Field('leyyo.core.Integer | undefined') timeoutMs: number | undefined;
   /** `LEGACY_SOAP_MAX_RESPONSE_BYTES`: how many bytes an answer may have; 10 MiB when missing, `0` for no limit. */
   @Field('leyyo.core.Integer | undefined') maxResponseBytes: number | undefined;
+  /**
+   * `LEGACY_SOAP_EAGER`: whether the connection opens at start; off when missing, so it opens on its first
+   * operation. `LEGACY_EAGER` wins over it.
+   */
+  @Field('boolean | undefined') eager: boolean | undefined;
 }

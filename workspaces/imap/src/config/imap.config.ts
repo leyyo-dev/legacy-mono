@@ -69,4 +69,9 @@ export class LegacyImapConfig implements LegacyImapOptions {
   @Field('leyyo.core.Integer | undefined') lockTimeoutMs: number | undefined;
   /** `LEGACY_IMAP_DOWNLOAD_IDLE_TIMEOUT_MS`: how long a download may go unread; 60 s when missing, `0` for no limit. */
   @Field('leyyo.core.Integer | undefined') downloadIdleTimeoutMs: number | undefined;
+  /**
+   * `LEGACY_IMAP_EAGER`: whether the connection opens at start; off when missing, so it opens on its first
+   * operation. `LEGACY_EAGER` wins over it.
+   */
+  @Field('boolean | undefined') eager: boolean | undefined;
 }

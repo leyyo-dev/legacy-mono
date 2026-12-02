@@ -8,7 +8,8 @@ import {
   LegacyRequestError,
   LegacyUnavailableError,
 } from '@leyyo/legacy';
-import { LegacyLdap, ldapts } from '@leyyo/legacy-ldap';
+import { LegacyLdap } from '@leyyo/legacy-ldap';
+import { ldapts } from '@leyyo/legacy-ldap/sdk';
 import { LegacyLdapMemory } from '@leyyo/legacy-ldap/testing';
 
 const BASE = 'dc=example,dc=com';

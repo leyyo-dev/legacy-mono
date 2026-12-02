@@ -41,8 +41,10 @@ Stability: experimental, no stability promise yet.
 
 The SOAP driver of the Leyyo legacy base: the client of one WSDL (e-Fatura, KPS / MERNİS, the
 services of a bank) on the [soap](https://www.npmjs.com/package/soap) library, which the package
-installs and re-exports (`import { soap } from '@leyyo/legacy-soap'`). Opening loads the WSDL, so a
-wrong WSDL stops the start.
+installs and re-exports from its `/sdk` entry (`import { soap } from '@leyyo/legacy-soap/sdk'`);
+the driver loads it when the connection opens. Opening loads the WSDL. The connection opens on its
+first call, so a wrong WSDL fails that call; `eager: true` (or `LEGACY_SOAP_EAGER`) opens it at
+bootstrap, where a wrong WSDL stops the start.
 
 ```ts
 import { LEGACY_SOAP_CONFIG, LegacySoap } from '@leyyo/legacy-soap';
@@ -99,7 +101,7 @@ const { result, rawResponse } = await kps.call<Person>(
   { TCKimlikNo, Ad, Soyad, DogumYili },
   { headers: { 'Request-Id': id }, soapHeaders: ['<h:Trace xmlns:h="urn:x">1</h:Trace>'] },
 );
-kps.operations(); // [{ service, port, operation, input, output }, ...] of the WSDL
+kps.operations(); // [{ service, port, operation, input, output }, ...] of the WSDL, once open
 await kps.ping(); // a HEAD of the service's address
 kps.native; // the Client of the soap library
 ```

@@ -22,13 +22,7 @@ import {
   type LegacyWriteOptions,
   type LegacyHook,
 } from '@leyyo/legacy';
-import {
-  LegacySsh,
-  LegacySshSetup,
-  ssh2,
-  type LegacySshNative,
-  type Ssh2,
-} from '@leyyo/legacy-ssh';
+import { LegacySsh, LegacySshSetup, type LegacySshNative, type Ssh2 } from '@leyyo/legacy-ssh';
 import { LegacySftpConfig, type LegacySftpOptions } from './config/sftp.config.ts';
 
 /** The setup of `LegacySftp`: `.configure(...)`, `.native(...)` with ssh2's `ConnectConfig`, `.attach()`. */
@@ -39,7 +33,19 @@ type Client = Ssh2.Client;
 type SFTPWrapper = Ssh2.SFTPWrapper;
 type Stats = Ssh2.Stats;
 
-const { STATUS_CODE } = ssh2.utils.sftp;
+/**
+ * The status codes of SFTP (draft-ietf-secsh-filexfer-02, section 7), as ssh2's
+ * `utils.sftp.STATUS_CODE` has them; written out, so the driver needs no value of ssh2 before its
+ * connection opens and loads it.
+ */
+const STATUS_CODE = {
+  NO_SUCH_FILE: 2,
+  PERMISSION_DENIED: 3,
+  FAILURE: 4,
+  NO_CONNECTION: 6,
+  CONNECTION_LOST: 7,
+  OP_UNSUPPORTED: 8,
+} as const;
 
 const log = logger.named('leyyo.legacy.LegacySftp');
 
@@ -148,7 +154,8 @@ export class LegacySftp extends LegacySsh<LegacySftpOptions> implements LegacyFi
       this._sftpLeyyo = {
         options: () => base.options(),
         library: base.library,
-        channel: async () => this._channel(this.getOpenNative('channel')),
+        isEager: () => base.isEager(),
+        channel: async () => this._channel(await this.ensureNative('channel')),
       };
     }
     return this._sftpLeyyo;

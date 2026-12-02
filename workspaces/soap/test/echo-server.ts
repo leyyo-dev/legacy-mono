@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { createServer, type IncomingHttpHeaders, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { soap } from '@leyyo/legacy-soap';
+import { soap } from '@leyyo/legacy-soap/sdk';
 
 /** The local file of the test WSDL; its address is a closed port, so tests give an endpoint. */
 export const WSDL_FILE = new URL('fixtures/echo.wsdl', import.meta.url).pathname;

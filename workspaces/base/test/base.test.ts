@@ -50,7 +50,7 @@ describe('setup', () => {
 
 describe('host', () => {
   test('[legacy-t18] a connection that cannot open stops the bootstrap with a mapped error', async () => {
-    const legacy = FakeLegacy.create('broken').configure({}).attach();
+    const legacy = FakeLegacy.create('broken').configure({ eager: true }).attach();
     legacy.failOpen = fakeLibraryError('other', 'refused');
     const error = await testTool.rejectionOf(new LegacyHost().connect());
     assert.ok(error instanceof LegacySystemError);

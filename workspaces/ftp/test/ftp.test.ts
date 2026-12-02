@@ -3,10 +3,17 @@ import { Readable } from 'node:stream';
 import { text } from 'node:stream/consumers';
 import { afterAll, afterEach, beforeAll, describe, test, vi } from 'vitest';
 import { strict as assert } from 'node:assert';
-import { config, ConfigLoadError, envSource, ServiceUnavailableError } from '@leyyo/core';
+import {
+  config,
+  ConfigLoadError,
+  connections,
+  envSource,
+  ServiceUnavailableError,
+} from '@leyyo/core';
 import { testMatch, testTool } from '@leyyo/core/testing';
 import {
   legacies,
+  LegacyHost,
   LegacyAuthenticationError,
   LegacyConflictError,
   LegacyNotFoundError,
@@ -16,7 +23,9 @@ import {
   LegacyTimeoutError,
   LegacyUnavailableError,
 } from '@leyyo/legacy';
-import { basicFtp, LEGACY_FTP_CONFIG, LegacyFtp, type LegacyFtpOptions } from '@leyyo/legacy-ftp';
+import { LEGACY_FTP_CONFIG, LegacyFtp, type LegacyFtpOptions } from '@leyyo/legacy-ftp';
+import { basicFtp } from '@leyyo/legacy-ftp/sdk';
+import { LegacyFtpMemory } from '@leyyo/legacy-ftp/testing';
 
 // The server tests run when LEGACY_FTP_HOST is set (ly-ftp: 127.0.0.1, port 32121, leyyo), with
 // _PORT, _USER, _PASSWORD, _SECURITY and _ROOT as the server needs; skipped otherwise. They work
@@ -244,6 +253,16 @@ describe.skipIf(host === undefined)('FTP server', () => {
 });
 
 describe('FTP without a server', () => {
+  // The driver loads basic-ftp on its first open (a refused one here); the errors of the library
+  // that the mapping tests create exist for the driver from then on.
+  beforeAll(async () => {
+    const loader = LegacyFtp.create('library-load')
+      .configure({ host: '127.0.0.1', port: 1 })
+      .attach();
+    await loader.connect().catch(() => undefined);
+    legacies.$testReset();
+  });
+
   let silent: Server;
   let silentPort = 0;
   const sockets = new Set<Socket>();
@@ -484,5 +503,35 @@ describe('config', () => {
     const ftp = LegacyFtp.create().configure(LEGACY_FTP_CONFIG).attach();
     config.load({ sources: [envSource()] });
     await assert.rejects(ftp.connect(), ConfigLoadError);
+  });
+
+  test('[legacy-t210] LEGACY_FTP_EAGER makes a connection eager; the memory double opens at start by default', async () => {
+    vi.stubEnv('LEGACY_FTP_HOST', 'ftp.example.com');
+    vi.stubEnv('LEGACY_FTP_EAGER', 'true');
+    vi.stubEnv('LEGACY_FTP_LAZY_HOST', 'ftp.example.com');
+    const eager = LegacyFtp.create().configure(LEGACY_FTP_CONFIG).attach();
+    const lazy = LegacyFtp.create('lazy').configure(LEGACY_FTP_CONFIG).attach();
+    const memory = LegacyFtpMemory.create('memory').configure({ host: 'memory' }).attach();
+    const held = LegacyFtpMemory.create('held')
+      .configure({ host: 'memory', eager: false })
+      .attach();
+    config.load({ sources: [envSource()] });
+    assert.equal(eager.$leyyo.isEager(), true);
+    assert.equal(lazy.$leyyo.isEager(), false);
+    assert.equal(memory.$leyyo.isEager(), true);
+    assert.equal(held.$leyyo.isEager(), false);
+    // The FTP connections are left out of the start here: no server is asked.
+    legacies.$testReset();
+    const opened = LegacyFtpMemory.create('memory').configure({ host: 'memory' }).attach();
+    const idle = LegacyFtpMemory.create('held')
+      .configure({ host: 'memory', eager: false })
+      .attach();
+    const host = new LegacyHost();
+    await host.connect();
+    assert.equal(opened.isConnected, true);
+    assert.equal(idle.isConnected, false);
+    assert.equal(connections.find('legacy', 'held')?.isIdle, true);
+    await host.close();
+    connections.$testReset();
   });
 });

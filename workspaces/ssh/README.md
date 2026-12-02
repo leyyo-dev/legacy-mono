@@ -39,10 +39,11 @@ Stability: experimental, no stability promise yet.
 # @leyyo/legacy-ssh
 
 The SSH driver of the Leyyo legacy base: commands on a remote server over SSH, on
-[ssh2](https://github.com/mscdex/ssh2). One SSH connection per instance stays open from bootstrap
-to shutdown, every command runs on a channel of its own, and a dropped connection is made again by
-the next operation. ssh2 comes with the package (`import { ssh2 } from '@leyyo/legacy-ssh'`);
-applications never install it themselves.
+[ssh2](https://github.com/mscdex/ssh2). One SSH connection per instance opens on its first
+operation (at bootstrap with `eager: true` or `LEGACY_SSH_EAGER`) and stays open to shutdown, every
+command runs on a channel of its own, and a dropped connection is made again by the next operation.
+ssh2 comes with the package and loads when the connection opens; applications never install it
+themselves and import it from the `/sdk` entry (`import { ssh2 } from '@leyyo/legacy-ssh/sdk'`).
 
 ## Setup
 

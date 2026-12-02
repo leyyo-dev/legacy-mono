@@ -64,6 +64,12 @@ export class LegacySshMemorySetup extends LegacySshSetup<LegacySshOptions, Legac
  * `native` is an ssh2 client that never connects.
  */
 export class LegacySshMemory extends LegacySsh {
+  /**
+   * Opens at start by default (the leyyo `dsr.3.8` rule): it opens nothing real, so its `native`
+   * reads right after the start; `eager: false` still leaves it for its first operation.
+   */
+  static override defaultEager = true;
+
   /** The commands asked, oldest first. */
   readonly commands: LegacySshMemoryCommand[] = [];
   private readonly _answers: { match: string | RegExp; answer: LegacySshMemoryAnswer }[] = [];

@@ -105,6 +105,12 @@ const FETCH_KEYS: ReadonlySet<string> = new Set([
  * IMAP through it directly is not covered.
  */
 export class LegacyImapMemory extends LegacyImap {
+  /**
+   * Opens at start by default (the leyyo `dsr.3.8` rule): it opens nothing real, so its `native`
+   * reads right after the start; `eager: false` still leaves it for its first operation.
+   */
+  static override defaultEager = true;
+
   private readonly _mailboxes = new Map<string, MemoryMailbox>([
     ['INBOX', { messages: [], nextUid: 1 }],
   ]);

@@ -1,5 +1,6 @@
 import {
   BaseError,
+  config,
   connections,
   DeveloperError,
   logger,
@@ -7,8 +8,10 @@ import {
   sourceHookTool,
   sourceSettings,
   type HookSet,
+  type ConnectionDirection,
   type SourceSettings,
 } from '@leyyo/core';
+import { LegacyConfig } from './config/legacy.config.ts';
 import { LegacyAuthenticationError } from './legacy-authentication.error.ts';
 import { LegacyConflictError } from './legacy-conflict.error.ts';
 import { LegacyNotFoundError } from './legacy-not-found.error.ts';
@@ -58,6 +61,13 @@ export interface LegacyOptions {
   readonly connectTimeoutMs?: number | undefined;
   /** How long one operation may take; the driver's default when missing, `0` for no limit. */
   readonly timeoutMs?: number | undefined;
+  /**
+   * Whether the connection opens at start. Off by default (on for the memory doubles): a legacy
+   * connection opens on its first operation, so its driver loads its library and connects only
+   * then, and a server that is down or a wrong secret shows there. Its config is still read and
+   * checked at start. `LEGACY_EAGER` wins over it.
+   */
+  readonly eager?: boolean | undefined;
 }
 
 /**
@@ -75,6 +85,11 @@ export interface LegacyBaseLeyyo<O> {
   options(): O;
   /** What `.native(...)` gave the driver; `undefined` without it. */
   readonly library: unknown;
+  /**
+   * Whether the connection opens at start: `LEGACY_EAGER`, else its own `eager`, else the default
+   * of its driver (`defaultEager`). Reads its options (after the config load).
+   */
+  isEager(): boolean;
 }
 
 const NAME = /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/;
@@ -83,8 +98,9 @@ const NAME = /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/;
  * A named connection to a legacy system: an SSH or SFTP server, an FTP server, a directory, a
  * SOAP service, a mailbox, a Windows share. Drivers extend it with their own operations, which
  * they run through `measure` and `getOpenNative`; the base gives every driver the same setup,
- * lifecycle, health check, metrics and error mapping. The lifecycle opens it at bootstrap and
- * closes it at shutdown.
+ * lifecycle, health check, metrics and error mapping. The lifecycle reads its config at
+ * bootstrap and opens it there when it is eager; any other connection opens on its first
+ * operation. It closes at shutdown.
  */
 export abstract class LegacyBase<
   N = unknown,
@@ -111,6 +127,20 @@ export abstract class LegacyBase<
     const setup = this.create(name);
     return { configure: (value) => setup.configure(value) };
   }
+
+  /**
+   * What the driver does with its server: `outbound` for a legacy system (it only sends requests),
+   * so a connection opens on its first operation unless it is eager. Read by `LegacyHost` to decide
+   * when the connection opens (`connections.start` of `@leyyo/core`).
+   */
+  static direction: ConnectionDirection = 'outbound';
+
+  /**
+   * Whether a connection of the driver opens at start when neither its own `eager` (option or key)
+   * nor `LEGACY_EAGER` says: off, so it opens on its first operation. The memory doubles say
+   * `true`: they open nothing real, so their `native` reads right after the start.
+   */
+  static defaultEager = false;
 
   /** The name of the connection, unique among the legacy connections of the process. */
   readonly name: string;
@@ -164,8 +194,20 @@ export abstract class LegacyBase<
    * @internal
    */
   get $leyyo(): LegacyBaseLeyyo<O> {
-    this._legacyLeyyo ??= { options: () => this.resolved(), library: this._legacyLibrary };
+    this._legacyLeyyo ??= {
+      options: () => this.resolved(),
+      library: this._legacyLibrary,
+      isEager: () =>
+        this._legacyAreaEager() ??
+        (this.resolved().eager ?? (this.constructor as { defaultEager?: boolean }).defaultEager) ===
+          true,
+    };
     return this._legacyLeyyo;
+  }
+
+  /** What the driver does with its server: the `static direction` of its class. */
+  get direction(): ConnectionDirection {
+    return (this.constructor as { direction?: ConnectionDirection }).direction ?? 'outbound';
   }
 
   /**
@@ -179,8 +221,8 @@ export abstract class LegacyBase<
         'The native client exists once the connection is open',
         {
           connection: this.name,
-          hint: 'The client of the library is made when the connection opens: at bootstrap, or by connect().',
-          fix: 'Read native after the application started (in a handler or an @OnReady hook), or await connection.connect() first.',
+          hint: 'The client of the library is made when the connection opens: at bootstrap when it is eager, else on its first operation, or by connect().',
+          fix: 'Read native after the first operation of the connection, or await connection.connect() first; eager: true (or LEGACY_EAGER=true) opens it at bootstrap.',
         },
       );
     }
@@ -193,8 +235,9 @@ export abstract class LegacyBase<
   }
 
   /**
-   * Opens the connection; the lifecycle calls it at bootstrap, after the config is loaded. Does
-   * nothing when it is open; a call while one opens waits for that one.
+   * Opens the connection: `LegacyHost` calls it at bootstrap for an eager connection, else its first
+   * operation does, after the config is loaded. Does nothing when it is open; a call while one
+   * opens waits for that one.
    * @throws {LegacyUnavailableError} and the other error classes, mapped from the library's error.
    */
   async connect(): Promise<void> {
@@ -265,13 +308,14 @@ export abstract class LegacyBase<
   }
 
   /**
-   * The health check: the driver's cheapest call that proves the system answers.
+   * The health check: the driver's cheapest call that proves the system answers. A connection left
+   * for its first operation opens first.
    * @throws {LegacyUnavailableError} when the connection is not open, and the other error classes,
    * mapped from the library's error.
    */
   async ping(): Promise<void> {
     await this.measure('ping', async () => {
-      const native = this.getOpenNative('ping');
+      const native = await this.ensureNative('ping');
       try {
         await this.check(native);
       } catch (e) {
@@ -342,6 +386,20 @@ export abstract class LegacyBase<
   }
 
   /**
+   * The native client for an operation, opening a connection left for its first operation
+   * (`ensureOpen` of its `connections` entry): concurrent first operations share one open, a failed
+   * open fails the operation and the next one tries again. A connection its host never started (no
+   * `connections` entry) or whose area stopped is not opened here.
+   * @throws {LegacyUnavailableError} when the connection is not open, and the error of its open.
+   */
+  protected async ensureNative(op: string): Promise<N> {
+    if (this._native === undefined) {
+      await connections.find('legacy', this.name)?.ensureOpen();
+    }
+    return this.getOpenNative(op);
+  }
+
+  /**
    * The native client of an open connection, for the driver's own operations.
    * @throws {LegacyUnavailableError} when the connection is not open.
    */
@@ -355,13 +413,14 @@ export abstract class LegacyBase<
   /**
    * Runs one operation of the driver: on the open native client, with the library's errors
    * mapped and the operation measured for `legacyMetrics`. Every public operation of a driver
-   * goes through it. The labels are the connection and `op`, never a path, a command or a filter.
+   * goes through it. A connection left for its first operation opens first (`ensureNative`). The
+   * labels are the connection and `op`, never a path, a command or a filter.
    * @throws {LegacyUnavailableError} when the connection is not open, and the other error classes,
    * mapped from the library's error.
    */
   protected run<T>(op: LegacyOperation, work: (native: N) => Promise<T>): Promise<T> {
     return this.measure(op, async () => {
-      const native = this.getOpenNative(op);
+      const native = await this.ensureNative(op);
       try {
         return await work(native);
       } catch (e) {
@@ -413,6 +472,11 @@ export abstract class LegacyBase<
   protected abstract check(native: N): Promise<void>;
   /** The error class of a library error; `undefined` for `LegacySystemError`. */
   protected abstract errorClassOf(e: unknown): LegacyErrorClass | undefined;
+
+  /** `LEGACY_EAGER`, once the config is loaded. */
+  private _legacyAreaEager(): boolean | undefined {
+    return config.isLoaded ? config.get(LegacyConfig).eager : undefined;
+  }
 
   /** The result label of a failed operation. */
   private _resultOf(e: unknown): OperationResult {

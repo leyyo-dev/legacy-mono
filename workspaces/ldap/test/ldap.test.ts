@@ -1,4 +1,4 @@
-import { afterEach, describe, test, vi } from 'vitest';
+import { afterEach, beforeAll, describe, test, vi } from 'vitest';
 import { strict as assert } from 'node:assert';
 import { createServer, type Socket } from 'node:net';
 import { config, DeveloperError, envSource, ServiceUnavailableError } from '@leyyo/core';
@@ -14,7 +14,8 @@ import {
   LegacyUnavailableError,
   legacies,
 } from '@leyyo/legacy';
-import { LEGACY_LDAP_CONFIG, LegacyLdap, ldapts, type LegacyLdapOptions } from '@leyyo/legacy-ldap';
+import { LEGACY_LDAP_CONFIG, LegacyLdap, type LegacyLdapOptions } from '@leyyo/legacy-ldap';
+import { ldapts } from '@leyyo/legacy-ldap/sdk';
 
 // The server tests run when LEGACY_LDAP_URL is set (ly-ldap, lldap: ldap://127.0.0.1:33890), with
 // _BIND_DN, _PASSWORD and _BASE_DN of the leyyo catalog's "Env" block; skipped otherwise. They need
@@ -38,6 +39,14 @@ afterEach(() => {
 });
 
 describe('LDAP without a server', () => {
+  // The driver loads ldapts on its first open (a refused one here); the errors of the library
+  // that the mapping tests create exist for the driver from then on.
+  beforeAll(async () => {
+    const loader = LegacyLdap.create('library-load').configure(offline).attach();
+    await loader.connect().catch(() => undefined);
+    legacies.$testReset();
+  });
+
   test('[legacy-t99] the URL is ldap:// or ldaps://, StartTLS only on ldap://', async () => {
     const wrong = LegacyLdap.create('wrong').configure({ url: 'http://x' }).attach();
     await assert.rejects(

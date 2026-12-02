@@ -24,7 +24,7 @@ describe('health checks', () => {
   test('[legacy-t34] every connection gets a non-critical check in healthChecks of the core', async () => {
     config.load({ sources: [testTool.source()] });
     const infra = testTool.infra();
-    const main = FakeLegacy.create('main').configure({}).attach();
+    const main = FakeLegacy.create('main').configure({ eager: true }).attach();
     const host = new LegacyHost();
     await host.connect();
     const check = infra.checks.get('legacy-main');
@@ -42,7 +42,7 @@ describe('health checks', () => {
   });
   test('[legacy-t36] a refused right or a timed-out operation fails that call only; the connection stays up', async () => {
     config.load({ sources: [testTool.source()] });
-    const ftp = FakeLegacy.create('ftp').configure({}).optional().attach();
+    const ftp = FakeLegacy.create('ftp').configure({ eager: true }).optional().attach();
     const host = new LegacyHost();
     await host.connect();
     ftp.native.next = fakeLibraryError('auth', 'permission denied');
@@ -61,7 +61,7 @@ describe('health checks', () => {
 
   test('[legacy-t37] an unavailable error that is not the system of the connection leaves the connection up', async () => {
     config.load({ sources: [testTool.source()] });
-    const ftp = FakeLegacy.create('ftp').configure({}).optional().attach();
+    const ftp = FakeLegacy.create('ftp').configure({ eager: true }).optional().attach();
     const host = new LegacyHost();
     await host.connect();
     // As a stream of the caller would fail inside a transfer: another service is down.

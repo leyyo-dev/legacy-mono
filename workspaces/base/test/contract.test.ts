@@ -14,7 +14,9 @@ dataSourceContractSuite(9, {
   area: 'legacy',
   tech: 'fake',
   pool: legacies,
-  setup: (name) => FakeLegacy.create(name).configure({}),
+  // The contract opens every connection at bootstrap: eager, as before a connection opened on its
+  // first operation (sql-22); the lazy open is covered by lazy.test.ts.
+  setup: (name) => FakeLegacy.create(name).configure({ eager: true }),
   bare: (name) => FakeLegacy.create(name),
   host: () => new LegacyHost(),
   operate: (connection) => (connection as FakeLegacy).echo('a'),
