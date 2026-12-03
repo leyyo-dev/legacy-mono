@@ -1,6 +1,6 @@
 import { afterEach, describe, test } from 'vitest';
 import { strict as assert } from 'node:assert';
-import { config, connections, testResets } from '@leyyo/core';
+import { config, connections, logger, testResets } from '@leyyo/core';
 import { testMatch, testTool } from '@leyyo/core/testing';
 import { LegacyHost, LegacyUnavailableError, legacies } from '@leyyo/legacy';
 import { FakeLegacy, fakeLibraryError } from './fake.ts';
@@ -148,5 +148,32 @@ describe('a legacy connection opened on its first operation', () => {
     // The area stopped: its connections never open again.
     await assert.rejects(idle.echo('a'), LegacyUnavailableError);
     assert.equal(idle.openedClients.length, 0);
+  });
+
+  test('[legacy-t230] the start logs a connection left for its first use once, and its first open once', async () => {
+    const lines = logger.$testCapture();
+    try {
+      config.load({ sources: [testTool.source()] });
+      const ftp = FakeLegacy.create('ftp').configure({}).attach();
+      const mail = FakeLegacy.create('mail').configure({}).attach();
+      const host = new LegacyHost();
+      await host.connect();
+      const left = lines.filter((l) => l.message === 'connection left for its first use');
+      testMatch.same(
+        left.map((l) => l.fields?.['connection']),
+        ['ftp', 'mail'],
+      );
+      await Promise.all([ftp.echo('a'), ftp.echo('b')]);
+      await ftp.echo('c');
+      await mail.echo('d');
+      const opened = lines.filter((l) => l.message === 'connection opened on its first use');
+      testMatch.same(
+        opened.map((l) => l.fields?.['connection']),
+        ['ftp', 'mail'],
+      );
+      await host.close();
+    } finally {
+      logger.$testReset();
+    }
   });
 });

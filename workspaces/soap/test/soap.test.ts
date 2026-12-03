@@ -2,7 +2,14 @@ import { Agent } from 'node:https';
 import { readFileSync } from 'node:fs';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, test, vi } from 'vitest';
 import { strict as assert } from 'node:assert';
-import { config, ConfigLoadError, DeveloperError, envSource, transportPolicy } from '@leyyo/core';
+import {
+  config,
+  ConfigLoadError,
+  DeveloperError,
+  envSource,
+  testResets,
+  transportPolicy,
+} from '@leyyo/core';
 import type { BaseError } from '@leyyo/core';
 import { testMatch, testTool } from '@leyyo/core/testing';
 import {
@@ -14,6 +21,7 @@ import {
   LegacyTimeoutError,
   LegacyUnavailableError,
   legacies,
+  legacyMetrics,
 } from '@leyyo/legacy';
 import { LEGACY_SOAP_CONFIG, LegacySoap } from '@leyyo/legacy-soap';
 import { EchoServer, PASSWORD, USER, WSDL_FILE } from './echo-server.ts';
@@ -107,6 +115,59 @@ describe('without a server', () => {
       faultString: 'Too big',
       status: 500,
     });
+  });
+
+  test('[legacy-t237] the params of a mapped error never carry the body of the answer', () => {
+    const db = LegacySoap.create().configure({ wsdlUrl: WSDL_FILE }).attach();
+    const body =
+      '<soap:Envelope><soap:Body><soap:Fault><detail>account 4711 secret-detail</detail>' +
+      '</soap:Fault></soap:Body></soap:Envelope>';
+    const fault = Object.assign(faultError({ faultcode: 'soap:Server', faultstring: 'down' }), {
+      body,
+      response: { status: 500, data: body },
+    });
+    const plain = Object.assign(new Error('x'), { body, response: { status: 503, data: body } });
+    for (const error of [fault, plain]) {
+      const mapped = db.mapError(error, 'call');
+      assert.ok(!JSON.stringify(mapped.params).includes('secret-detail'));
+    }
+    testMatch.like(db.mapError(fault, 'call').params, { faultString: 'down', status: 500 });
+  });
+
+  test('[legacy-t236] the metrics label every call op="call", never with the operation name', async () => {
+    config.load({ sources: [testTool.source()] });
+    const infra = testTool.infra();
+    const wsdl = readFileSync(WSDL_FILE, 'utf8');
+    const request = (options: Record<string, unknown>): Promise<unknown> =>
+      Promise.resolve({
+        status: 200,
+        headers: {},
+        config: options,
+        data:
+          options['method'] === 'GET'
+            ? wsdl
+            : '<soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/"><soap:Body>' +
+              '<EchoResponse xmlns="http://leyyo.test/echo"><text>hi</text></EchoResponse>' +
+              '</soap:Body></soap:Envelope>',
+      });
+    try {
+      const db = LegacySoap.create('measured')
+        .configure({ wsdlUrl: 'https://soap.example/echo?wsdl' })
+        .native({ request: request as never })
+        .attach();
+      await db.connect();
+      await db.call('Echo', { text: 'hi' });
+      const ops = [...infra.metrics.values()].flatMap((m) =>
+        m.calls.map((c) => String(c.labels['op'])),
+      );
+      assert.ok(ops.includes('call'));
+      assert.ok(!ops.some((op) => op.includes('Echo')));
+      await db.close();
+    } finally {
+      legacyMetrics.$testReset();
+      config.$testReset();
+      await testResets.$testRun();
+    }
   });
 
   test('[legacy-t150] operations before connect is unavailable', () => {

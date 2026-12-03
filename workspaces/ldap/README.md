@@ -112,12 +112,12 @@ const isValid = user !== undefined && (await ldap.authenticate(user.dn, password
 ```
 
 The errors of the server are mapped by their result code: 49 and the other credential and right
-codes to `LegacyAuthenticationError`, 32 to `LegacyNotFoundError`, 68 to `LegacyConflictError`,
-3 (time limit) and a request over `timeoutMs` to `LegacyTimeoutError`, 53 (unwilling to perform)
-to `LegacySystemError`, 4, 11 and 51 (busy, a 429) to `LegacyQuotaError`, 87, 34, 21 and the other
-request codes to `LegacyRequestError`; a lost or refused connection and 52 (unavailable: the
-server is shutting down or a subsystem it needs is offline) are `LegacyUnavailableError`, which
-marks the connection down. Any other answer to one operation never takes the connection down.
+codes to `LegacyAuthenticationError`, 32 to `LegacyNotFoundError`, 68 to `LegacyConflictError`, 3
+(time limit) and a request over `timeoutMs` to `LegacyTimeoutError`, 53 (unwilling to perform) to
+`LegacySystemError`, 4, 11 and 51 (busy, a 429) to `LegacyQuotaError`, 87, 34, 21 and the other
+request codes to `LegacyRequestError`; a lost or refused connection and 52 (unavailable: the server
+is shutting down or a subsystem it needs is offline) are `LegacyUnavailableError`, which marks the
+connection down. Any other answer to one operation never takes the connection down (legacy-t106).
 
 ## Testing without a server
 

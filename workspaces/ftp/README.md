@@ -82,7 +82,7 @@ FTPS with the server's certificate verified, in every environment (RFC 4217):
   trusted network of the deployment (`TRANSPORT_TRUSTED_HOSTS`) needs none. The reason is required
   in `staging` and `production`; every exception is warned about once and listed in the health
   output (`transport-exceptions`). The exception never changes the default: a plain server off
-  loopback still needs `security: 'none'`.
+  loopback still needs `security: 'none'` (legacy-t233).
 
 ## How it works
 
@@ -90,7 +90,7 @@ FTPS with the server's certificate verified, in every environment (RFC 4217):
   `/`), one with `..` or the root where a file is needed is a `LegacyRequestError`, thrown by the
   call itself, as on SFTP. `root` is absolute (`/data/in`) or relative
   to the login folder, which is the root when it is missing; it must exist, the driver checks it
-  when it opens and never creates it.
+  when it opens and never creates it (legacy-t58).
 - **Passive only**: basic-ftp has no active mode, so every transfer opens a data connection to the
   server (`PASV`/`EPSV`). The server's passive ports must be reachable.
 - **One control connection** per `LegacyFtp`: FTP runs one command at a time, so the operations of
@@ -167,9 +167,9 @@ const ftp = LegacyFtpMemory.create('bank').configure({ host: 'memory' }).attach(
 await ftp.files.write('inbox/a.csv', 'id;name');
 ```
 
-It covers the calls of `LegacyFiles` with files and folders (no links, no permissions; `root`
-and the credentials are not used), with the error classes of the driver. A path error rejects the
-call instead of throwing at once. Its `native` is a basic-ftp client that never connects.
+It covers the calls of `LegacyFiles` with files and folders (no links, no permissions; `root` and
+the credentials are not used), with the error classes of the driver. A path error rejects the call
+instead of throwing at once. Its `native` is a basic-ftp client that never connects (legacy-t234).
 
 ## Tests
 

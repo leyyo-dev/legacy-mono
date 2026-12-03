@@ -63,7 +63,7 @@ LegacySsh.create('batch') // LEGACY_SSH_BATCH_* with the config, or the options:
 and `keepaliveCountMax`. With a password, keyboard-interactive logins are answered with it too.
 
 The defaults only stop waiting forever on a server that went silent; they never cut normal work
-short. `0` turns a limit off.
+short (legacy-t195). `0` turns a limit off.
 
 - `connectTimeoutMs`: 20 seconds (ssh2's `readyTimeout`) for connecting, the handshake and the
   login.
@@ -135,17 +135,18 @@ const { stdout, stderr, code, signal } = await ssh.exec('ls -1', {
 });
 ```
 
-- `exec(command, { cwd?, env?, stdin?, timeoutMs?, maxOutputBytes? })` runs a command through the user's shell and
-  waits for it to end: `{ stdout, stderr, code, signal? }`, the output as UTF-8 text. A non-zero
-  exit code is a result, never an error; `code` is `null` and `signal` is set (`SIGTERM`) when a
-  signal ended it. `cwd` and `env` are set with a POSIX shell's `cd` and `export` before the
-  command; a `cwd` that does not exist ends it with code `1`; an `env` name that is not letters,
-  digits and `_` is a `LegacyRequestError`. `stdin` is text, bytes or a stream; a command without
-  it reads an empty input, and a stream that fails closes the channel and fails the call with the
-  stream's error. A command longer than its timeout (`timeoutMs` of the call, else of the
-  connection, 5 minutes by default, `0` for none) fails with `LegacyTimeoutError` and its channel is closed; the connection stays up. A command that writes
-  more than `maxOutputBytes` (stdout and stderr together, 16 MiB by default) fails with
-  `LegacyQuotaError` and its channel is closed.
+- `exec(command, { cwd?, env?, stdin?, timeoutMs?, maxOutputBytes? })` runs a command through the
+  user's shell and waits for it to end: `{ stdout, stderr, code, signal? }`, the output as UTF-8
+  text. A non-zero exit code is a result, never an error (legacy-t175); `code` is `null` and
+  `signal` is set (`SIGTERM`) when a signal ended it. `cwd` and `env` are set with a POSIX shell's
+  `cd` and `export` before the command; a `cwd` that does not exist ends it with code `1`; an `env`
+  name that is not letters, digits and `_` is a `LegacyRequestError`. `stdin` is text, bytes or a
+  stream; a command without it reads an empty input, and a stream that fails closes the channel and
+  fails the call with the stream's error. A command longer than its timeout (`timeoutMs` of the
+  call, else of the connection, 5 minutes by default, `0` for none) fails with `LegacyTimeoutError`
+  and its channel is closed; the connection stays up. A command that writes more than
+  `maxOutputBytes` (stdout and stderr together, 16 MiB by default) fails with `LegacyQuotaError` and
+  its channel is closed.
 - `ping()` (the health check) runs `true` on the server.
 - `native` is ssh2's `Client`, for what the driver does not offer (port forwarding, a shell).
 

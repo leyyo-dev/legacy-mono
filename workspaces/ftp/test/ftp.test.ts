@@ -506,6 +506,21 @@ describe('transport policy (common-1660)', () => {
     testMatch.same(transportPolicy.exceptions(), []);
   });
 
+  test('[legacy-t233] an exception never changes the default: without security a server off loopback still gets explicit FTPS', async () => {
+    load('production');
+    const given = recordAccess();
+    const ftp = LegacyFtp.create('excepted-default')
+      .configure({
+        host: 'ftp.bank.example',
+        user: 'u',
+        password: 'p',
+        insecure: { reason: 'bank line on a closed network' },
+      })
+      .attach();
+    await assert.rejects(ftp.connect());
+    testMatch.like(given, [{ host: 'ftp.bank.example', port: 21, secure: true }]);
+  });
+
   test('[legacy-t216] off loopback plain FTP or unverified FTPS is refused in production; an exception lets it through', async () => {
     load('production');
     const given = recordAccess();

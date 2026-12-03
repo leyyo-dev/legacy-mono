@@ -104,16 +104,15 @@ unread for `downloadIdleTimeoutMs` is destroyed with `LegacyTimeoutError`, which
 mailbox for the next operation.
 
 Errors: a failed login is `LegacyAuthenticationError`, a missing mailbox (`NONEXISTENT`,
-`TRYCREATE`), message or part `LegacyNotFoundError`, `OVERQUOTA` and `LIMIT`
-`LegacyQuotaError`, `ALREADYEXISTS` and `INUSE` `LegacyConflictError`, a `BAD` answer or a
-request imapflow refuses `LegacyRequestError`, an `UNAVAILABLE` answer to a command
-`LegacyTimeoutError` and imapflow's throttling (`ETHROTTLE`) `LegacyQuotaError` (429; the
-connection stays up in both cases), a lost,
-refused or slow connection `LegacyUnavailableError`. A reconnect that ends after `close()` is
-closed at once and never kept. imapflow reports a refused STORE, MOVE or EXPUNGE only in its log;
-each of `markSeen`, `markUnseen`, `move` and `delete` takes the error logged for its own command
-(or the connection's), never one of an operation running next to it (`append`, `mailboxes`), and
-fails with `LegacySystemError` when none was logged.
+`TRYCREATE`), message or part `LegacyNotFoundError`, `OVERQUOTA` and `LIMIT` `LegacyQuotaError`,
+`ALREADYEXISTS` and `INUSE` `LegacyConflictError`, a `BAD` answer or a request imapflow refuses
+`LegacyRequestError`, an `UNAVAILABLE` answer to a command `LegacyTimeoutError` and imapflow's
+throttling (`ETHROTTLE`) `LegacyQuotaError` (429; the connection stays up in both cases), a lost,
+refused or slow connection `LegacyUnavailableError`. A reconnect that ends after `close()` is closed
+at once and never kept (legacy-t81). imapflow reports a refused STORE, MOVE or EXPUNGE only in its
+log; each of `markSeen`, `markUnseen`, `move` and `delete` takes the error logged for its own
+command (or the connection's), never one of an operation running next to it (`append`, `mailboxes`),
+and fails with `LegacySystemError` when none was logged (legacy-t85).
 
 ## Testing without a server
 

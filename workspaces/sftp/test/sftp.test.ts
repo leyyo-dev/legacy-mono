@@ -1,4 +1,4 @@
-import { mkdir, readdir, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
 import { text } from 'node:stream/consumers';
@@ -320,6 +320,33 @@ describe('fake SFTP server', () => {
       // Nothing is moved into place later.
       await testTool.settle(100);
       assert.equal(await sftp.exists('stalled.txt'), false);
+      await sftp.close();
+    });
+
+    test('[legacy-t235] with canOverwrite false a file written in between is refused too, and kept', async () => {
+      const sftp = LegacySftp.create('race').configure(optionsOf('files')).attach();
+      await sftp.connect();
+      const folder = join(server.folder, 'files');
+      // The check finds no file; another writer puts one in place while the upload runs.
+      const body = new Readable({ read: () => undefined });
+      body.push('mine');
+      const pending = testTool.rejectionOf(sftp.write('race.txt', body, { canOverwrite: false }));
+      await vi.waitFor(async () => {
+        assert.ok((await readdir(folder)).some((i) => i.startsWith('.race.txt.')));
+      });
+      await writeFile(join(folder, 'race.txt'), 'theirs');
+      body.push(null);
+      const error = await pending;
+      assert.ok(error instanceof LegacyConflictError);
+      testMatch.like(error.params, { op: 'write' });
+      assert.equal(await readFile(join(folder, 'race.txt'), 'utf8'), 'theirs');
+      await vi.waitFor(async () => {
+        testMatch.same(
+          (await readdir(folder)).filter((i) => i.startsWith('.race.txt.')),
+          [],
+        );
+      });
+      await sftp.remove('race.txt');
       await sftp.close();
     });
 

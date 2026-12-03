@@ -83,13 +83,13 @@ LegacySoap.create('bank')
 
 Every request of a connection goes through one HTTP client of the driver, which the soap library
 uses for the WSDL (and the schemas it imports) as well as for the calls: the agent of `tls` (or
-`httpsAgent`) and the timeout reach all of them. `timeoutMs` is 60 seconds when missing (axios
-would wait without a limit), `connectTimeoutMs` (the WSDL download and the health check) is
-`timeoutMs` when missing, and a call's own `timeoutMs` wins over both; `0` turns a limit off. The `headers` and the `Authorization` of `basic`
-go only to the origin (scheme, host and port) of `wsdlUrl` and to that of the service (`endpoint`,
-else the address in the WSDL), never to a schema imported from another host. After an `https`
-WSDL they never go over plain `http`: a plain `http` service then gets its calls without them, and
-a warning is logged.
+`httpsAgent`) and the timeout reach all of them. `timeoutMs` is 60 seconds when missing (axios would
+wait without a limit), `connectTimeoutMs` (the WSDL download and the health check) is `timeoutMs`
+when missing, and a call's own `timeoutMs` wins over both; `0` turns a limit off. The `headers` and
+the `Authorization` of `basic` go only to the origin (scheme, host and port) of `wsdlUrl` and to
+that of the service (`endpoint`, else the address in the WSDL), never to a schema imported from
+another host (legacy-t153). After an `https` WSDL they never go over plain `http`: a plain `http`
+service then gets its calls without them, and a warning is logged (legacy-t153).
 
 ## TLS: the transport policy
 
@@ -127,7 +127,7 @@ kps.native; // the Client of the soap library
   its name and gives back the body of the answer and its XML. When two ports have an operation of
   the same name, the last port's is called; `native.Service.Port.Operation` reaches the others. An
   operation the WSDL does not have is a `DeveloperError` (`leyyo.legacy.soap.unknown-operation`).
-- The metrics label every call `op="call"`, never with the operation's name.
+- The metrics label every call `op="call"`, never with the operation's name (legacy-t236).
 - The health check sends a `HEAD` to the service's address (the endpoint, else the WSDL's first
   port): no body, no schemas, no operation run, and it reaches the address the calls go to.
 
@@ -145,7 +145,7 @@ kps.native; // the Client of the soap library
 | a WSDL that does not parse, any other failure                        | `LegacySystemError`         |
 
 The params carry `connection`, `op`, the `faultCode`, `faultSubcode` (SOAP 1.2) and `faultString`
-of a Fault and the HTTP `status`; never the body of the answer.
+of a Fault and the HTTP `status`; never the body of the answer (legacy-t237).
 
 <!-- lists:start -->
 

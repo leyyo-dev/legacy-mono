@@ -651,4 +651,39 @@ describe('hooks', () => {
     testMatch.same(opened[0]?.fields['password'], sourceHookTool.digest(FAKE_PASSWORD, key));
     assert.ok(!JSON.stringify(opened).includes(`"${FAKE_PASSWORD}"`));
   });
+
+  test('[legacy-t231] a connection of the config reports where its keys came from and that .native was given, never their values', async () => {
+    const opened: SourceOpened[] = [];
+    legacies.hook({ opened: (e) => void opened.push(e) });
+    config.load({
+      sources: [
+        testTool.source({
+          LEGACY_SSH_HOST: '127.0.0.1',
+          LEGACY_SSH_PORT: String(server.port),
+          LEGACY_SSH_USER: FAKE_USER,
+          LEGACY_SSH_PASSWORD: FAKE_PASSWORD,
+          LEGACY_SSH_HOST_FINGERPRINT: server.fingerprint,
+        }),
+      ],
+    });
+    try {
+      const ssh = LegacySsh.create()
+        .configure(LEGACY_SSH_CONFIG)
+        .native({ localHostname: 'native-only-value' })
+        .attach();
+      await ssh.connect();
+      await ssh.close();
+      await testTool.settle();
+      testMatch.like(opened[0], { given: 'config', hasNative: true });
+      assert.ok((opened[0]?.config?.keys.length ?? 0) > 0);
+      // Without a digest key the secret is left out.
+      assert.equal(opened[0]?.fields['password'], undefined);
+      assert.ok(opened[0]?.omitted.includes('password'));
+      const sent = JSON.stringify(opened);
+      assert.ok(!sent.includes(FAKE_PASSWORD));
+      assert.ok(!sent.includes('native-only-value'));
+    } finally {
+      config.$testReset();
+    }
+  });
 });

@@ -1,4 +1,4 @@
-import { afterEach, describe, test } from 'vitest';
+import { afterEach, describe, test, vi } from 'vitest';
 import { strict as assert } from 'node:assert';
 import { text } from 'node:stream/consumers';
 import { testMatch } from '@leyyo/core/testing';
@@ -10,9 +10,11 @@ import {
   LegacyUnavailableError,
 } from '@leyyo/legacy';
 import { LegacyFtp } from '@leyyo/legacy-ftp';
+import { basicFtp } from '@leyyo/legacy-ftp/sdk';
 import { LegacyFtpMemory } from '@leyyo/legacy-ftp/testing';
 
 afterEach(() => {
+  vi.restoreAllMocks();
   legacies.$testReset();
 });
 
@@ -58,5 +60,20 @@ describe('FTP in memory', () => {
     await assert.rejects(ftp.read('b.txt'), LegacyNotFoundError);
     await assert.rejects(ftp.write('a.txt', 'b', { canOverwrite: false }), LegacyConflictError);
     testMatch.like(await ftp.read('a.txt').then((d) => new TextDecoder().decode(d)), 'a');
+  });
+
+  test('[legacy-t234] its native is a basic-ftp client that never connects', async () => {
+    const access = vi.spyOn(basicFtp.Client.prototype, 'access');
+    const connect = vi.spyOn(basicFtp.Client.prototype, 'connect');
+    const ftp = LegacyFtpMemory.create('offline').configure({ host: 'memory' }).attach();
+    await ftp.connect();
+    await ftp.write('a.txt', 'a');
+    await ftp.read('a.txt');
+    await ftp.ping();
+    assert.ok(ftp.native instanceof basicFtp.Client);
+    assert.equal(ftp.native.closed, true);
+    assert.equal(access.mock.calls.length, 0);
+    assert.equal(connect.mock.calls.length, 0);
+    await ftp.close();
   });
 });
