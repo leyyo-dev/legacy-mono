@@ -62,9 +62,10 @@ LegacySftp.create('inbox') // LEGACY_SFTP_INBOX_* with the config, or the option
 SSH: 20 seconds to connect, 5 minutes for one operation, a keepalive every 15 seconds and 3
 unanswered ones drop the connection; `0` turns a limit off) and `root`: the
 folder on the server every path is relative to, absolute or relative to the login folder (the login
-folder when missing). The driver never creates it; it is checked when the connection opens, and a
-missing root or one that is no folder stops the start (`DeveloperError`
-`leyyo.legacy.sftp.invalid-root`). `.native(...)` takes ssh2's `ConnectConfig`, as for SSH.
+folder when missing). The driver never creates it; it is checked when the connection opens (on its first
+call; at start only for an eager connection), and a missing root or one that is no folder fails
+that opening (`DeveloperError` `leyyo.legacy.sftp.invalid-root`), which stops the start only for an
+eager connection. `.native(...)` takes ssh2's `ConnectConfig`, as for SSH.
 
 ## Operations
 
