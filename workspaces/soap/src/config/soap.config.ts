@@ -69,17 +69,30 @@ export interface LegacySoapOptions extends LegacySoapConf {
 @Config(LEGACY_SOAP_CONFIG, { prefix: 'LEGACY_SOAP', onDemand: true })
 export class LegacySoapConfig implements LegacySoapConf {
   /** `LEGACY_SOAP_WSDL_URL`: the WSDL, an `http(s)` URL or the path of a local file. */
-  @Field('leyyo.core.PlainText') @Sealed() wsdlUrl!: string;
+  @Field('leyyo.core.PlainText')
+  @Sealed()
+  wsdlUrl!: string;
   /** `LEGACY_SOAP_ENDPOINT`: the address of the service, instead of the WSDL's. */
-  @Field('leyyo.core.PlainText | undefined') @Sealed() endpoint: string | undefined;
+  @Field('leyyo.core.PlainText | undefined')
+  @Sealed()
+  endpoint: string | undefined;
   /** `LEGACY_SOAP_INSECURE_REASON`: the exception from the transport policy, with its reason. */
-  @Field(TransportInsecureConfig) @Sealed() insecure!: TransportInsecureConfig;
+  @Field(TransportInsecureConfig)
+  @Sealed()
+  insecure!: TransportInsecureConfig;
   /** `LEGACY_SOAP_SECURITY`: `none`, `basic` or `ws-security`. */
-  @Field('leyyo.legacy.soap.LegacySoapSecurity') @Sealed() security: LegacySoapSecurity = 'none';
+  @Field('leyyo.legacy.soap.LegacySoapSecurity')
+  @Sealed()
+  security: LegacySoapSecurity = 'none';
   /** `LEGACY_SOAP_USER`: the user of `basic` and `ws-security`. */
-  @Field('leyyo.core.PlainText | undefined') @Sealed() user: string | undefined;
+  @Field('leyyo.core.PlainText | undefined')
+  @Sealed()
+  user: string | undefined;
   /** `LEGACY_SOAP_PASSWORD`: the password of `basic` and `ws-security`. */
-  @Field('leyyo.core.PlainText | undefined') @Secret() @Sealed() password: string | undefined;
+  @Field('leyyo.core.PlainText | undefined')
+  @Secret()
+  @Sealed()
+  password: string | undefined;
   /** `LEGACY_SOAP_PASSWORD_TYPE`: how `ws-security` sends the password, `text` or `digest`. */
   @Field('leyyo.legacy.soap.LegacySoapPasswordType')
   @Sealed()
@@ -88,14 +101,18 @@ export class LegacySoapConfig implements LegacySoapConf {
    * `LEGACY_SOAP_CONNECT_TIMEOUT_MS`: how long loading the WSDL and the health check may take;
    * `timeoutMs` when missing, `0` for no limit.
    */
-  @Field('leyyo.core.Integer | undefined') connectTimeoutMs: number | undefined;
+  @Field('leyyo.core.Integer | undefined')
+  connectTimeoutMs: number | undefined;
   /** `LEGACY_SOAP_TIMEOUT_MS`: how long one call may take; 60 s when missing, `0` for no limit. */
-  @Field('leyyo.core.Integer | undefined') timeoutMs: number | undefined;
+  @Field('leyyo.core.Integer | undefined')
+  timeoutMs: number | undefined;
   /** `LEGACY_SOAP_MAX_RESPONSE_BYTES`: how many bytes an answer may have; 10 MiB when missing, `0` for no limit. */
-  @Field('leyyo.core.Integer | undefined') maxResponseBytes: number | undefined;
+  @Field('leyyo.core.Integer | undefined')
+  maxResponseBytes: number | undefined;
   /**
    * `LEGACY_SOAP_EAGER`: whether the connection opens at start; off when missing, so it opens on its first
    * operation. `LEGACY_EAGER` wins over it.
    */
-  @Field('boolean | undefined') eager: boolean | undefined;
+  @Field('boolean | undefined')
+  eager: boolean | undefined;
 }

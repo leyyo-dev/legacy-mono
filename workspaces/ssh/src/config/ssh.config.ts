@@ -87,39 +87,65 @@ export interface LegacySshOptions extends LegacyOptions {
  */
 export class LegacySshCommonConfig implements LegacySshOptions {
   /** The server: a host name or an IP address. */
-  @Field('leyyo.core.PlainText') @Sealed() host!: string;
+  @Field('leyyo.core.PlainText')
+  @Sealed()
+  host!: string;
   /** The port of the server. */
-  @Field('leyyo.core.Integer') @Sealed() port = 22;
+  @Field('leyyo.core.Integer')
+  @Sealed()
+  port = 22;
   /** The user to log in as. */
-  @Field('leyyo.core.PlainText') @Sealed() user!: string;
+  @Field('leyyo.core.PlainText')
+  @Sealed()
+  user!: string;
   /** The password of the user. */
-  @Field('leyyo.core.PlainText | undefined') @Secret() @Sealed() password: string | undefined;
+  @Field('leyyo.core.PlainText | undefined')
+  @Secret()
+  @Sealed()
+  password: string | undefined;
   /** The private key of the user, its text. */
-  @Field('leyyo.core.PlainText | undefined') @Secret() @Sealed() privateKey: string | undefined;
+  @Field('leyyo.core.PlainText | undefined')
+  @Secret()
+  @Sealed()
+  privateKey: string | undefined;
   /** The passphrase of an encrypted private key. */
-  @Field('leyyo.core.PlainText | undefined') @Secret() @Sealed() passphrase: string | undefined;
+  @Field('leyyo.core.PlainText | undefined')
+  @Secret()
+  @Sealed()
+  passphrase: string | undefined;
   /** The SHA-256 fingerprint of the server's host key (`SHA256:...`); required. */
-  @Field('leyyo.core.PlainText | undefined') @Sealed() hostFingerprint: string | undefined;
+  @Field('leyyo.core.PlainText | undefined')
+  @Sealed()
+  hostFingerprint: string | undefined;
   /**
    * Whether any host key is taken without `hostFingerprint`; on loopback, the trusted network or
    * with `_INSECURE_REASON` only.
    */
-  @Field('boolean | undefined') @Sealed() isHostKeyUnchecked: boolean | undefined;
+  @Field('boolean | undefined')
+  @Sealed()
+  isHostKeyUnchecked: boolean | undefined;
   /** `_INSECURE_REASON`: the exception from the transport policy, with its reason. */
-  @Field(TransportInsecureConfig) @Sealed() insecure!: TransportInsecureConfig;
+  @Field(TransportInsecureConfig)
+  @Sealed()
+  insecure!: TransportInsecureConfig;
   /** How long connecting may take; 20 seconds (ssh2's) when missing, `0` for no limit. */
-  @Field('leyyo.core.Integer | undefined') connectTimeoutMs: number | undefined;
+  @Field('leyyo.core.Integer | undefined')
+  connectTimeoutMs: number | undefined;
   /** How long one operation may take; 5 minutes when missing, `0` for no limit. */
-  @Field('leyyo.core.Integer | undefined') timeoutMs: number | undefined;
+  @Field('leyyo.core.Integer | undefined')
+  timeoutMs: number | undefined;
   /** How often a keepalive is sent; 15 seconds when missing, `0` turns keepalive off. */
-  @Field('leyyo.core.Integer | undefined') keepaliveIntervalMs: number | undefined;
+  @Field('leyyo.core.Integer | undefined')
+  keepaliveIntervalMs: number | undefined;
   /** How many unanswered keepalives drop the connection; 3 when missing. */
-  @Field('leyyo.core.Integer | undefined') keepaliveCountMax: number | undefined;
+  @Field('leyyo.core.Integer | undefined')
+  keepaliveCountMax: number | undefined;
   /**
    * ``_EAGER` (`LEGACY_SSH_EAGER`, `LEGACY_SFTP_EAGER`)`: whether the connection opens at start; off when missing, so it opens on its first
    * operation. `LEGACY_EAGER` wins over it.
    */
-  @Field('boolean | undefined') eager: boolean | undefined;
+  @Field('boolean | undefined')
+  eager: boolean | undefined;
 }
 
 /**

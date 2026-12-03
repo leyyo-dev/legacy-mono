@@ -62,33 +62,54 @@ export interface LegacyImapOptions extends LegacyOptions {
 @Config(LEGACY_IMAP_CONFIG, { prefix: 'LEGACY_IMAP', onDemand: true })
 export class LegacyImapConfig implements LegacyImapOptions {
   /** `LEGACY_IMAP_HOST`: the server. */
-  @Field('leyyo.core.PlainText') @Sealed() host!: string;
+  @Field('leyyo.core.PlainText')
+  @Sealed()
+  host!: string;
   /** `LEGACY_IMAP_PORT`: the port; `993` with `secure`, `143` without it, when missing. */
-  @Field('leyyo.core.Integer | undefined') @Sealed() port: number | undefined;
+  @Field('leyyo.core.Integer | undefined')
+  @Sealed()
+  port: number | undefined;
   /** `LEGACY_IMAP_SECURE`: whether the connection is TLS from the start; `true` when missing. */
-  @Field('boolean | undefined') @Sealed() secure: boolean | undefined;
+  @Field('boolean | undefined')
+  @Sealed()
+  secure: boolean | undefined;
   /** `LEGACY_IMAP_INSECURE_REASON`: the exception from the transport policy, with its reason. */
-  @Field(TransportInsecureConfig) @Sealed() insecure!: TransportInsecureConfig;
+  @Field(TransportInsecureConfig)
+  @Sealed()
+  insecure!: TransportInsecureConfig;
   /** `LEGACY_IMAP_USER`: the user to log in as. */
-  @Field('leyyo.core.PlainText') @Sealed() user!: string;
+  @Field('leyyo.core.PlainText')
+  @Sealed()
+  user!: string;
   /** `LEGACY_IMAP_PASSWORD`: the password of the user. */
-  @Field('leyyo.core.PlainText | undefined') @Secret() @Sealed() password: string | undefined;
+  @Field('leyyo.core.PlainText | undefined')
+  @Secret()
+  @Sealed()
+  password: string | undefined;
   /** `LEGACY_IMAP_ACCESS_TOKEN`: an OAuth2 access token instead of the password. */
-  @Field('leyyo.core.PlainText | undefined') @Secret() @Sealed() accessToken: string | undefined;
+  @Field('leyyo.core.PlainText | undefined')
+  @Secret()
+  @Sealed()
+  accessToken: string | undefined;
   /** `LEGACY_IMAP_CONNECT_TIMEOUT_MS`: how long connecting may take; 90 seconds (imapflow's) when missing. */
-  @Field('leyyo.core.Integer | undefined') connectTimeoutMs: number | undefined;
+  @Field('leyyo.core.Integer | undefined')
+  connectTimeoutMs: number | undefined;
   /**
    * `LEGACY_IMAP_TIMEOUT_MS`: how long the server may stay silent before the connection is given
    * up; 5 minutes (imapflow's) when missing.
    */
-  @Field('leyyo.core.Integer | undefined') timeoutMs: number | undefined;
+  @Field('leyyo.core.Integer | undefined')
+  timeoutMs: number | undefined;
   /** `LEGACY_IMAP_LOCK_TIMEOUT_MS`: how long the mailbox lock is waited for; 30 s when missing, `0` for no limit. */
-  @Field('leyyo.core.Integer | undefined') lockTimeoutMs: number | undefined;
+  @Field('leyyo.core.Integer | undefined')
+  lockTimeoutMs: number | undefined;
   /** `LEGACY_IMAP_DOWNLOAD_IDLE_TIMEOUT_MS`: how long a download may go unread; 60 s when missing, `0` for no limit. */
-  @Field('leyyo.core.Integer | undefined') downloadIdleTimeoutMs: number | undefined;
+  @Field('leyyo.core.Integer | undefined')
+  downloadIdleTimeoutMs: number | undefined;
   /**
    * `LEGACY_IMAP_EAGER`: whether the connection opens at start; off when missing, so it opens on its first
    * operation. `LEGACY_EAGER` wins over it.
    */
-  @Field('boolean | undefined') eager: boolean | undefined;
+  @Field('boolean | undefined')
+  eager: boolean | undefined;
 }

@@ -30,7 +30,10 @@ export interface LegacySftpOptions extends LegacySshOptions {
 @Config(LEGACY_SFTP_CONFIG, { prefix: 'LEGACY_SFTP', onDemand: true })
 export class LegacySftpConfig extends LegacySshCommonConfig implements LegacySftpOptions {
   /** The folder every path is relative to; the login folder when missing. */
-  @Field('leyyo.core.PlainText | undefined') @Sealed() root: string | undefined;
+  @Field('leyyo.core.PlainText | undefined')
+  @Sealed()
+  root: string | undefined;
   /** `LEGACY_SFTP_DOWNLOAD_IDLE_TIMEOUT_MS`: how long a `readStream` may go unread; 60 s when missing, `0` for no limit. */
-  @Field('leyyo.core.Integer | undefined') downloadIdleTimeoutMs: number | undefined;
+  @Field('leyyo.core.Integer | undefined')
+  downloadIdleTimeoutMs: number | undefined;
 }

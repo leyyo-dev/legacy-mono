@@ -162,8 +162,10 @@ describe('injection', () => {
   test('[legacy-t25] injects a connection of the pool, by name and by class', () => {
     @Injectable()
     class FileService {
-      @InjectLegacy() accessor main!: LegacyBase;
-      @InjectLegacy(FakeLegacy, 'files') accessor files!: FakeLegacy;
+      @InjectLegacy()
+      accessor main!: LegacyBase;
+      @InjectLegacy(FakeLegacy, 'files')
+      accessor files!: FakeLegacy;
     }
     const main = FakeLegacy.create().configure({}).attach();
     const files = FakeLegacy.create('files').configure({}).attach();

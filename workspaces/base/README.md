@@ -41,7 +41,8 @@ LegacySftp.create('partner') // `main` without a name
 
 @Injectable()
 class InvoiceImport {
-  @InjectLegacy(LegacySftp, 'partner') accessor sftp!: LegacySftp;
+  @InjectLegacy(LegacySftp, 'partner')
+  accessor sftp!: LegacySftp;
 
   async run(): Promise<void> {
     for (const entry of await this.sftp.list('outbox')) {

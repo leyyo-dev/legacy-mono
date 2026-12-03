@@ -51,27 +51,43 @@ export interface LegacyLdapOptions extends LegacyOptions {
 @Config(LEGACY_LDAP_CONFIG, { prefix: 'LEGACY_LDAP', onDemand: true })
 export class LegacyLdapConfig implements LegacyLdapOptions {
   /** `LEGACY_LDAP_URL`: the server, `ldap://` or `ldaps://`. */
-  @Field('leyyo.core.PlainText') @Sealed() url!: string;
+  @Field('leyyo.core.PlainText')
+  @Sealed()
+  url!: string;
   /** `LEGACY_LDAP_BIND_DN`: the DN of the service account; anonymous when missing. */
-  @Field('leyyo.core.PlainText | undefined') @Sealed() bindDn: string | undefined;
+  @Field('leyyo.core.PlainText | undefined')
+  @Sealed()
+  bindDn: string | undefined;
   /** `LEGACY_LDAP_PASSWORD`: the password of the service account. */
-  @Field('leyyo.core.PlainText | undefined') @Secret() @Sealed() password: string | undefined;
+  @Field('leyyo.core.PlainText | undefined')
+  @Secret()
+  @Sealed()
+  password: string | undefined;
   /** `LEGACY_LDAP_BASE_DN`: where searches start when they name no base. */
-  @Field('leyyo.core.PlainText | undefined') @Sealed() baseDn: string | undefined;
+  @Field('leyyo.core.PlainText | undefined')
+  @Sealed()
+  baseDn: string | undefined;
   /**
    * `LEGACY_LDAP_START_TLS`: whether an `ldap://` connection is upgraded with StartTLS; `true` off
    * loopback and `false` on loopback when missing.
    */
-  @Field('boolean | undefined') @Sealed() startTls: boolean | undefined;
+  @Field('boolean | undefined')
+  @Sealed()
+  startTls: boolean | undefined;
   /** `LEGACY_LDAP_INSECURE_REASON`: the exception from the transport policy, with its reason. */
-  @Field(TransportInsecureConfig) @Sealed() insecure!: TransportInsecureConfig;
+  @Field(TransportInsecureConfig)
+  @Sealed()
+  insecure!: TransportInsecureConfig;
   /** `LEGACY_LDAP_CONNECT_TIMEOUT_MS`: how long connecting may take; 10 s when missing, `0` for no limit. */
-  @Field('leyyo.core.Integer | undefined') connectTimeoutMs: number | undefined;
+  @Field('leyyo.core.Integer | undefined')
+  connectTimeoutMs: number | undefined;
   /** `LEGACY_LDAP_TIMEOUT_MS`: how long one operation may take; 30 s when missing, `0` for no limit. */
-  @Field('leyyo.core.Integer | undefined') timeoutMs: number | undefined;
+  @Field('leyyo.core.Integer | undefined')
+  timeoutMs: number | undefined;
   /**
    * `LEGACY_LDAP_EAGER`: whether the connection opens at start; off when missing, so it opens on its first
    * operation. `LEGACY_EAGER` wins over it.
    */
-  @Field('boolean | undefined') eager: boolean | undefined;
+  @Field('boolean | undefined')
+  eager: boolean | undefined;
 }

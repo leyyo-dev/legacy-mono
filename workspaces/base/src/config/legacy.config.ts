@@ -15,5 +15,6 @@ export class LegacyConfig {
    * operation. When unset each connection's own `eager` decides (off by default, on for the memory
    * doubles: a connection opens on its first operation).
    */
-  @Field('boolean | undefined') eager: boolean | undefined;
+  @Field('boolean | undefined')
+  eager: boolean | undefined;
 }
