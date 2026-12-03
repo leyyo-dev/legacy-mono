@@ -1,4 +1,11 @@
-import { Config, Field, Sealed, Secret } from '@leyyo/core';
+import {
+  Config,
+  Field,
+  Sealed,
+  Secret,
+  TransportInsecureConfig,
+  type TransportInsecure,
+} from '@leyyo/core';
 import type { LegacyOptions } from '@leyyo/legacy';
 
 /** The FQN of `LegacyImapConfig`, its token in `.configure(...)`. */
@@ -16,9 +23,17 @@ export interface LegacyImapOptions extends LegacyOptions {
   /**
    * Whether the connection is TLS from the start (IMAPS, the default). With `false` the
    * connection must upgrade with STARTTLS before it logs in, unless `.native({ doSTARTTLS: false })`
-   * allows a cleartext one (a local test server).
+   * allows a cleartext one: on loopback (a local test server) or with `insecure` only.
    */
   readonly secure?: boolean | undefined;
+  /**
+   * The exception from the transport policy of `@leyyo/core` (common-1660): off loopback the
+   * connection needs TLS (IMAPS or a required STARTTLS) with the server's certificate verified
+   * unless it has `insecure: { reason }`, which lets `.native({ doSTARTTLS: false })` or
+   * `.native({ tls: { rejectUnauthorized: false } })` through. The reason is required in `staging`
+   * and `production`.
+   */
+  readonly insecure?: TransportInsecure | undefined;
   /** The user to log in as, often the address of the mailbox. */
   readonly user: string;
   /** The password of the user. */
@@ -52,6 +67,8 @@ export class LegacyImapConfig implements LegacyImapOptions {
   @Field('leyyo.core.Integer | undefined') @Sealed() port: number | undefined;
   /** `LEGACY_IMAP_SECURE`: whether the connection is TLS from the start; `true` when missing. */
   @Field('boolean | undefined') @Sealed() secure: boolean | undefined;
+  /** `LEGACY_IMAP_INSECURE_REASON`: the exception from the transport policy, with its reason. */
+  @Field(TransportInsecureConfig) @Sealed() insecure!: TransportInsecureConfig;
   /** `LEGACY_IMAP_USER`: the user to log in as. */
   @Field('leyyo.core.PlainText') @Sealed() user!: string;
   /** `LEGACY_IMAP_PASSWORD`: the password of the user. */

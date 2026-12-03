@@ -91,6 +91,23 @@ else the address in the WSDL), never to a schema imported from another host. Aft
 WSDL they never go over plain `http`: a plain `http` service then gets its calls without them, and
 a warning is logged.
 
+## TLS: the transport policy
+
+**Behaviour change (2026-12-03, common-1660):** every `http(s)` address the connection opens is
+reported to the transport policy of `@leyyo/core` (`transportPolicy`, kind `soap`) when it opens:
+`wsdlUrl`, then `endpoint`, or without it the service address of the WSDL as soon as the WSDL is
+read, before any call. A local WSDL file opens no connection. Off loopback an address must be
+`https://` with the server's certificate verified, in every environment: an `http://` WSDL or
+service (with `basic` its password would travel in plain text), or an `httpsAgent` of
+`.native(...)` with `rejectUnauthorized: false`, fails the open with
+`leyyo.core.transport.refused`. On loopback (`localhost`, `127.0.0.1`, `::1`) nothing changes.
+Fix: `https://`, with the server's CA in `.native({ tls: { ca } })`; or, when something else
+protects the path (a legacy service on a closed network), an exception with its reason,
+`.configure({ ..., insecure: { reason: 'service on a closed network' } })` or
+`LEGACY_SOAP_INSECURE_REASON`; a host of the trusted network of the deployment
+(`TRANSPORT_TRUSTED_HOSTS`) needs none. The reason is required in `staging` and `production`; every
+exception is warned about once and listed in the health output (`transport-exceptions`).
+
 ## Operations
 
 ```ts
@@ -138,6 +155,7 @@ of a Fault and the HTTP `status`; never the body of the answer.
 | -------------------------------- | ---------------------------------------- | ---------- | ------ | ------- |
 | `LEGACY_SOAP_WSDL_URL`           | text                                     | (required) |        |         |
 | `LEGACY_SOAP_ENDPOINT`           | text \| undefined                        | (optional) |        |         |
+| `LEGACY_SOAP_INSECURE_REASON`    | text \| undefined                        | (optional) |        |         |
 | `LEGACY_SOAP_SECURITY`           | leyyo.legacy.soap.LegacySoapSecurity     | `none`     |        |         |
 | `LEGACY_SOAP_USER`               | text \| undefined                        | (optional) |        |         |
 | `LEGACY_SOAP_PASSWORD`           | text \| undefined                        | (optional) | secret |         |

@@ -1,8 +1,8 @@
 import { Agent } from 'node:https';
 import { readFileSync } from 'node:fs';
-import { afterAll, afterEach, beforeAll, describe, test, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, test, vi } from 'vitest';
 import { strict as assert } from 'node:assert';
-import { config, ConfigLoadError, DeveloperError, envSource } from '@leyyo/core';
+import { config, ConfigLoadError, DeveloperError, envSource, transportPolicy } from '@leyyo/core';
 import type { BaseError } from '@leyyo/core';
 import { testMatch, testTool } from '@leyyo/core/testing';
 import {
@@ -231,6 +231,8 @@ describe('without a server', () => {
       .configure({
         wsdlUrl: 'https://soap.example/echo?wsdl',
         endpoint: 'http://soap.example/echo',
+        // The transport policy refuses plain http off loopback without an exception.
+        insecure: { reason: 'the header rule under test' },
         headers: { 'Api-Key': 'k1' },
         security: 'basic',
         user: USER,
@@ -517,6 +519,118 @@ describe('on a SOAP server in the process', () => {
     testMatch.like(error.params, { connection: 'main', op: 'call' });
     assert.equal(db.isConnected, true);
     assert.equal((await db.call<EchoResult>('Echo', { text: 'small' })).result.text, 'small');
+  });
+});
+
+describe('transport policy (common-1660)', () => {
+  // An earlier test may have left an exception of its own.
+  beforeEach(() => {
+    transportPolicy.$testReset();
+  });
+
+  afterEach(() => {
+    config.$testReset();
+    transportPolicy.$testReset();
+  });
+
+  /** Loads a config of `environment` with `values`. */
+  const load = (environment: string, values: Record<string, string> = {}): void => {
+    config.load({ sources: [testTool.source({ DEPLOY_ENV: environment, ...values })] });
+  };
+
+  /** A library request that answers the WSDL with its service at `location`, and records the URLs. */
+  const serve = (location: string, urls: string[]) => {
+    const wsdl = readFileSync(WSDL_FILE, 'utf8').replace('http://127.0.0.1:9/echo', location);
+    return (options: Record<string, unknown>): Promise<unknown> => {
+      urls.push(String(options['url']));
+      return Promise.resolve({ status: 200, headers: {}, data: wsdl, config: options });
+    };
+  };
+
+  test('[legacy-t223] off loopback an http WSDL, an http service of the WSDL or unverified https is refused in production', async () => {
+    load('production');
+    const urls: string[] = [];
+    const agent = new Agent({ rejectUnauthorized: false });
+    for (const [name, wsdlUrl, location, native, tls] of [
+      ['plain', 'http://soap.bank.example/echo?wsdl', 'https://soap.bank.example/echo', {}, 'none'],
+      [
+        'unchecked',
+        'https://soap.bank.example/echo?wsdl',
+        'https://soap.bank.example/echo',
+        { httpsAgent: agent },
+        'unverified',
+      ],
+      [
+        'location',
+        'https://soap.bank.example/echo?wsdl',
+        'http://soap.bank.example/echo',
+        {},
+        'none',
+      ],
+    ] as const) {
+      const soap = LegacySoap.create(name)
+        .configure({ wsdlUrl, security: 'basic', user: USER, password: PASSWORD })
+        .native({ ...native, request: serve(location, urls) as never })
+        .attach();
+      const error = await testTool.rejectionOf(soap.connect());
+      assert.ok(error instanceof DeveloperError);
+      assert.equal(error.code, 'leyyo.core.transport.refused');
+      testMatch.like(error.params, { kind: 'soap', name, tls, hasCredentials: true });
+      assert.equal(soap.isConnected, false);
+    }
+    // Only the https WSDL of the last one was read: its service address was refused before a call.
+    testMatch.same(urls, ['https://soap.bank.example/echo?wsdl']);
+    const verified = LegacySoap.create('verified')
+      .configure({ wsdlUrl: 'https://soap.bank.example/echo?wsdl' })
+      .native({ request: serve('https://soap.bank.example/echo', urls) as never })
+      .attach();
+    await verified.connect();
+    const local = LegacySoap.create('local').configure({ wsdlUrl: WSDL_FILE }).attach();
+    await local.connect();
+    testMatch.same(transportPolicy.exceptions(), []);
+    agent.destroy();
+  });
+
+  test('[legacy-t224] an exception from the options or LEGACY_SOAP_INSECURE_REASON lets plain http through; a blank reason is refused in production', async () => {
+    load('production', {
+      LEGACY_SOAP_WSDL_URL: 'http://soap.bank.example/echo?wsdl',
+      LEGACY_SOAP_INSECURE_REASON: 'legacy bank line on a closed network',
+    });
+    const urls: string[] = [];
+    const main = LegacySoap.create()
+      .configure(LEGACY_SOAP_CONFIG)
+      .native({ request: serve('http://soap.bank.example/echo', urls) as never })
+      .attach();
+    await main.connect();
+    const own = LegacySoap.create('own')
+      .configure({
+        wsdlUrl: WSDL_FILE,
+        endpoint: 'http://10.0.0.7/echo',
+        insecure: { reason: 'service on a closed network' },
+      })
+      .attach();
+    await own.connect();
+    testMatch.like(transportPolicy.exceptions(), [
+      {
+        kind: 'soap',
+        name: 'main',
+        address: 'http://soap.bank.example',
+        tls: 'none',
+        hasCredentials: false,
+        reason: 'legacy bank line on a closed network',
+      },
+      {
+        kind: 'soap',
+        name: 'own',
+        address: 'http://10.0.0.7',
+        reason: 'service on a closed network',
+      },
+    ]);
+    const blank = LegacySoap.create('blank')
+      .configure({ wsdlUrl: WSDL_FILE, endpoint: 'http://10.0.0.7/echo', insecure: { reason: '' } })
+      .attach();
+    const error = await testTool.rejectionOf(blank.connect());
+    assert.equal((error as DeveloperError).code, 'leyyo.core.transport.no-reason');
   });
 });
 

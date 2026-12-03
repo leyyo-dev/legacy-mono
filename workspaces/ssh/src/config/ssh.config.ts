@@ -1,4 +1,11 @@
-import { Config, Field, Sealed, Secret } from '@leyyo/core';
+import {
+  Config,
+  Field,
+  Sealed,
+  Secret,
+  TransportInsecureConfig,
+  type TransportInsecure,
+} from '@leyyo/core';
 import type { LegacyOptions } from '@leyyo/legacy';
 
 /** The FQN of `LegacySshConfig`, its token in `.configure(...)`. */
@@ -33,11 +40,20 @@ export interface LegacySshOptions extends LegacyOptions {
   readonly hostFingerprint?: string | undefined;
   /**
    * Whether any host key is taken when `hostFingerprint` is missing, with a warning logged once;
-   * `false` by default. Only for a developer machine or the development environment (`IS_LOCAL`
-   * or `DEPLOY_ENV` `development`); anywhere else the connection does not open. Without the host
-   * check anyone on the network path can pose as the server.
+   * `false` by default. Without the host check anyone on the network path can pose as the server,
+   * so the connection is reported to the transport policy of `@leyyo/core` as `unverified`: it
+   * opens to a loopback server (`localhost`, `127.0.0.1`, `::1`), to a host of the trusted network
+   * (`TRANSPORT_TRUSTED_HOSTS`), or with `insecure: { reason }`; anywhere else it does not open
+   * (`leyyo.core.transport.refused`), whatever the environment.
    */
   readonly isHostKeyUnchecked?: boolean | undefined;
+  /**
+   * The exception from the transport policy of `@leyyo/core` (common-1660): off loopback a
+   * connection without `hostFingerprint` (`isHostKeyUnchecked`) opens only with
+   * `insecure: { reason }`. The reason is required in `staging` and `production`; the exception is
+   * warned about once and listed in the health output (`transport-exceptions`).
+   */
+  readonly insecure?: TransportInsecure | undefined;
   /**
    * How long connecting may take, the handshake and the login included; 20 seconds (ssh2's
    * `readyTimeout`) when missing, `0` for no limit.
@@ -65,7 +81,7 @@ export interface LegacySshOptions extends LegacyOptions {
 
 /**
  * The fields of an SSH driver's config: `<PREFIX>_HOST`, `_PORT`, `_USER`, `_PASSWORD`,
- * `_PRIVATE_KEY`, `_PASSPHRASE`, `_HOST_FINGERPRINT`, `_IS_HOST_KEY_UNCHECKED`,
+ * `_PRIVATE_KEY`, `_PASSPHRASE`, `_HOST_FINGERPRINT`, `_IS_HOST_KEY_UNCHECKED`, `_INSECURE_REASON`,
  * `_CONNECT_TIMEOUT_MS`, `_TIMEOUT_MS`, `_KEEPALIVE_INTERVAL_MS`, `_KEEPALIVE_COUNT_MAX` and `_EAGER`. The config of every driver over SSH extends it under its
  * own `@Config` (`dsr.5.7`). ssh2 reads no environment variable, so there are no aliases.
  */
@@ -84,8 +100,13 @@ export class LegacySshCommonConfig implements LegacySshOptions {
   @Field('leyyo.core.PlainText | undefined') @Secret() @Sealed() passphrase: string | undefined;
   /** The SHA-256 fingerprint of the server's host key (`SHA256:...`); required. */
   @Field('leyyo.core.PlainText | undefined') @Sealed() hostFingerprint: string | undefined;
-  /** Whether any host key is taken without `hostFingerprint`; only on a developer machine. */
+  /**
+   * Whether any host key is taken without `hostFingerprint`; on loopback, the trusted network or
+   * with `_INSECURE_REASON` only.
+   */
   @Field('boolean | undefined') @Sealed() isHostKeyUnchecked: boolean | undefined;
+  /** `_INSECURE_REASON`: the exception from the transport policy, with its reason. */
+  @Field(TransportInsecureConfig) @Sealed() insecure!: TransportInsecureConfig;
   /** How long connecting may take; 20 seconds (ssh2's) when missing, `0` for no limit. */
   @Field('leyyo.core.Integer | undefined') connectTimeoutMs: number | undefined;
   /** How long one operation may take; 5 minutes when missing, `0` for no limit. */

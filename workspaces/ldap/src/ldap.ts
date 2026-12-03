@@ -1,4 +1,4 @@
-import { DeveloperError, type HookSet } from '@leyyo/core';
+import { DeveloperError, transportPolicy, type HookSet, type TransportTls } from '@leyyo/core';
 import {
   LegacyAuthenticationError,
   LegacyBase,
@@ -309,10 +309,14 @@ export class LegacyLdap extends LegacyBase<Client, LegacyLdapOptions> {
   /**
    * Creates the client, upgrades it with StartTLS when asked and binds as `bindDn`; the options
    * win over `.native(...)`.
-   * @throws {DeveloperError} `leyyo.legacy.ldap.invalid-url`, `leyyo.legacy.ldap.start-tls-on-ldaps`.
+   * @throws {DeveloperError} `leyyo.legacy.ldap.invalid-url`, `leyyo.legacy.ldap.start-tls-on-ldaps`;
+   * `leyyo.core.transport.refused` off loopback without `ldaps://` or StartTLS verified and
+   * without an exception, `leyyo.core.transport.no-reason` for an exception without a reason in
+   * `staging` or `production`.
    */
   protected async open(): Promise<Client> {
-    const { url, startTls } = this.resolved();
+    const options = this.resolved();
+    const { url, startTls } = options;
     if (!URL_PATTERN.test(url)) {
       throw new DeveloperError(
         'leyyo.legacy.ldap.invalid-url',
@@ -335,6 +339,7 @@ export class LegacyLdap extends LegacyBase<Client, LegacyLdapOptions> {
         },
       );
     }
+    this._checkTransport(options);
     const library = (this.library ?? {}) as Partial<ClientOptions>;
     this.warnOwned(library, OWN_KEYS);
     const client = await this._client();
@@ -395,9 +400,52 @@ export class LegacyLdap extends LegacyBase<Client, LegacyLdapOptions> {
     });
   }
 
-  /** Upgrades a new client with StartTLS when the options ask for it. */
+  /**
+   * Whether the connection is upgraded with StartTLS: `startTls`, else on an `ldap://` URL off
+   * loopback.
+   */
+  private _isStartTls(options: LegacyLdapOptions): boolean {
+    return (
+      options.startTls ?? (!this._isLdaps(options.url) && !transportPolicy.isLoopback(options.url))
+    );
+  }
+
+  /** Whether the URL is `ldaps://`: TLS from the first byte. */
+  private _isLdaps(url: string): boolean {
+    return url.toLowerCase().startsWith('ldaps:');
+  }
+
+  /**
+   * Reports the connection to the transport policy of `@leyyo/core` (common-1660): off loopback it
+   * needs `ldaps://` or StartTLS with the certificate verified, unless it has an exception
+   * (`insecure`).
+   * @throws {DeveloperError} `leyyo.core.transport.refused`, `leyyo.core.transport.no-reason`.
+   * @see RFC 4513
+   */
+  private _checkTransport(options: LegacyLdapOptions): void {
+    const isChecked =
+      (this.library as LegacyLdapNative | undefined)?.tlsOptions?.rejectUnauthorized !== false;
+    const tls: TransportTls =
+      this._isLdaps(options.url) || this._isStartTls(options)
+        ? isChecked
+          ? 'verified'
+          : 'unverified'
+        : 'none';
+    transportPolicy.check({
+      kind: 'ldap',
+      name: this.name,
+      address: options.url,
+      tls,
+      hasCredentials: options.password !== undefined && options.password !== '',
+      insecure: options.insecure,
+      setting:
+        'LEGACY_LDAP_URL (ldaps://) or LEGACY_LDAP_START_TLS (a private CA: .native({ tlsOptions: { ca } })), or LEGACY_LDAP_INSECURE_REASON',
+    });
+  }
+
+  /** Upgrades a new client with StartTLS when the options ask for it (`_isStartTls`). */
   private async _secure(client: Client): Promise<void> {
-    if (this.resolved().startTls === true) {
+    if (this._isStartTls(this.resolved())) {
       // startTLS writes the socket into the options it is given, so it gets a copy.
       const tlsOptions = (this.library as LegacyLdapNative | undefined)?.tlsOptions;
       await client.startTLS({ ...tlsOptions });

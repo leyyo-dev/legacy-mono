@@ -1,4 +1,11 @@
-import { Config, Field, Sealed, Secret } from '@leyyo/core';
+import {
+  Config,
+  Field,
+  Sealed,
+  Secret,
+  TransportInsecureConfig,
+  type TransportInsecure,
+} from '@leyyo/core';
 import type { LegacyOptions } from '@leyyo/legacy';
 import type { LegacySoapPasswordType } from '../legacy-soap-password-type.ts';
 import type { LegacySoapSecurity } from '../legacy-soap-security.ts';
@@ -22,6 +29,13 @@ export interface LegacySoapConf extends LegacyOptions {
   readonly wsdlUrl: string;
   /** The address of the service, instead of the WSDL's (a test or a production address). */
   readonly endpoint?: string | undefined;
+  /**
+   * The exception from the transport policy of `@leyyo/core` (common-1660): off loopback an
+   * `http://` WSDL or service address (the endpoint, else the WSDL's) opens only with
+   * `insecure: { reason }`; `https://` with the server's certificate verified goes anywhere. The
+   * reason is required in `staging` and `production`.
+   */
+  readonly insecure?: TransportInsecure | undefined;
   /** `none` (the default), `basic` (HTTP Basic) or `ws-security` (a UsernameToken). */
   readonly security?: LegacySoapSecurity | undefined;
   /** The user of `basic` and `ws-security`. */
@@ -58,6 +72,8 @@ export class LegacySoapConfig implements LegacySoapConf {
   @Field('leyyo.core.PlainText') @Sealed() wsdlUrl!: string;
   /** `LEGACY_SOAP_ENDPOINT`: the address of the service, instead of the WSDL's. */
   @Field('leyyo.core.PlainText | undefined') @Sealed() endpoint: string | undefined;
+  /** `LEGACY_SOAP_INSECURE_REASON`: the exception from the transport policy, with its reason. */
+  @Field(TransportInsecureConfig) @Sealed() insecure!: TransportInsecureConfig;
   /** `LEGACY_SOAP_SECURITY`: `none`, `basic` or `ws-security`. */
   @Field('leyyo.legacy.soap.LegacySoapSecurity') @Sealed() security: LegacySoapSecurity = 'none';
   /** `LEGACY_SOAP_USER`: the user of `basic` and `ws-security`. */

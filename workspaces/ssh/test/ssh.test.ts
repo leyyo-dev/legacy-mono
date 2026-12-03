@@ -8,6 +8,7 @@ import {
   envSource,
   Logger,
   sourceHookTool,
+  transportPolicy,
   type SourceOpened,
 } from '@leyyo/core';
 import { testMatch, testTool } from '@leyyo/core/testing';
@@ -197,36 +198,6 @@ describe('fake SSH server', () => {
       assert.ok(error instanceof DeveloperError);
       assert.equal(error.code, 'leyyo.legacy.ssh.missing-host-fingerprint');
       assert.equal(ssh.isConnected, false);
-      // isHostKeyUnchecked is refused outside a developer machine (no config loaded here).
-      const unchecked = LegacySsh.create('unchecked')
-        .configure({ ...optionsOf(), hostFingerprint: undefined, isHostKeyUnchecked: true })
-        .attach();
-      const refused = await testTool.rejectionOf(unchecked.connect());
-      assert.equal((refused as DeveloperError).code, 'leyyo.legacy.ssh.host-key-unchecked');
-    });
-
-    test('[legacy-t203] isHostKeyUnchecked is refused while the environment is not stated', async () => {
-      const saved = { DEPLOY_ENV: process.env['DEPLOY_ENV'], NODE_ENV: process.env['NODE_ENV'] };
-      // Vitest sets NODE_ENV=test: the process states an environment too.
-      Reflect.deleteProperty(process.env, 'DEPLOY_ENV');
-      Reflect.deleteProperty(process.env, 'NODE_ENV');
-      config.load({ sources: [testTool.source({}, 'env')] });
-      try {
-        const unchecked = LegacySsh.create('unstated')
-          .configure({ ...optionsOf(), hostFingerprint: undefined, isHostKeyUnchecked: true })
-          .attach();
-        const refused = await testTool.rejectionOf(unchecked.connect());
-        assert.equal((refused as DeveloperError).code, 'leyyo.legacy.ssh.host-key-unchecked');
-      } finally {
-        config.$testReset();
-        for (const [key, value] of Object.entries(saved)) {
-          if (value === undefined) {
-            Reflect.deleteProperty(process.env, key);
-          } else {
-            process.env[key] = value;
-          }
-        }
-      }
     });
 
     test('[legacy-t187] a refused port is LegacyUnavailableError', async () => {
@@ -252,23 +223,6 @@ describe('fake SSH server', () => {
       assert.ok(error instanceof LegacyRequestError);
       testMatch.like(error.params, { op: 'exec', key: 'A-B' });
       await ssh.close();
-    });
-
-    test('[legacy-t190] isHostKeyUnchecked connects on a developer machine without hostFingerprint', async () => {
-      vi.stubEnv('IS_LOCAL', 'true');
-      vi.stubEnv('DEPLOY_ENV', 'production');
-      config.load({ sources: [envSource()] });
-      try {
-        const ssh = LegacySsh.create('local')
-          .configure({ ...optionsOf(), hostFingerprint: undefined, isHostKeyUnchecked: true })
-          .attach();
-        await ssh.connect();
-        assert.equal((await ssh.exec('echo ok')).code, 0);
-        await ssh.close();
-      } finally {
-        config.$testReset();
-        vi.unstubAllEnvs();
-      }
     });
 
     test('[legacy-t191] a stdin stream that fails ends the command with its error', async () => {
@@ -345,6 +299,111 @@ describe('fake SSH server', () => {
         spy.mockRestore();
         await ssh.close();
       }
+    });
+  });
+
+  describe('transport policy (common-1660)', () => {
+    afterEach(() => {
+      config.$testReset();
+      transportPolicy.$testReset();
+      vi.restoreAllMocks();
+    });
+
+    /** Loads a config of `environment` with `values`. */
+    const load = (environment: string, values: Record<string, string> = {}): void => {
+      config.load({ sources: [testTool.source({ DEPLOY_ENV: environment, ...values })] });
+    };
+
+    test('[legacy-t211] isHostKeyUnchecked off loopback is refused in every environment; an exception lets it through as unverified', async () => {
+      for (const values of [{ DEPLOY_ENV: 'development' }, { IS_LOCAL: 'true' }]) {
+        config.load({ sources: [testTool.source(values)] });
+        const unchecked = LegacySsh.create('remote')
+          .configure({
+            ...optionsOf(),
+            host: 'batch.invalid',
+            hostFingerprint: undefined,
+            isHostKeyUnchecked: true,
+          })
+          .attach();
+        const refused = await testTool.rejectionOf(unchecked.connect());
+        assert.equal((refused as DeveloperError).code, 'leyyo.core.transport.refused');
+        assert.equal(unchecked.isConnected, false);
+        legacies.$testReset();
+        config.$testReset();
+      }
+      load('production');
+      const excepted = LegacySsh.create('closed-network')
+        .configure({
+          ...optionsOf(),
+          host: 'batch.invalid',
+          hostFingerprint: undefined,
+          isHostKeyUnchecked: true,
+          insecure: { reason: 'batch host on a closed network' },
+        })
+        .attach();
+      // Let through by the policy, it fails on the network: the host does not exist.
+      await assert.rejects(excepted.connect(), LegacyUnavailableError);
+      testMatch.like(transportPolicy.exceptions(), [
+        {
+          kind: 'ssh',
+          name: 'closed-network',
+          address: 'batch.invalid:' + String(server.port),
+          tls: 'unverified',
+          hasCredentials: true,
+          reason: 'batch host on a closed network',
+        },
+      ]);
+    });
+
+    test('[legacy-t212] isHostKeyUnchecked opens to a loopback server in production; a pinned host key is reported verified', async () => {
+      load('production');
+      const reported: unknown[] = [];
+      const check = transportPolicy.check.bind(transportPolicy);
+      vi.spyOn(transportPolicy, 'check').mockImplementation((connection) => {
+        reported.push(connection);
+        return check(connection);
+      });
+      const local = LegacySsh.create('local')
+        .configure({ ...optionsOf(), hostFingerprint: undefined, isHostKeyUnchecked: true })
+        .attach();
+      await local.connect();
+      assert.equal((await local.exec('echo ok')).code, 0);
+      await local.close();
+      const pinned = LegacySsh.create('pinned').configure(optionsOf()).attach();
+      await pinned.connect();
+      await pinned.close();
+      testMatch.like(reported, [
+        { kind: 'ssh', name: 'local', tls: 'unverified' },
+        { kind: 'ssh', name: 'pinned', tls: 'verified', hasCredentials: true },
+      ]);
+      testMatch.same(transportPolicy.exceptions(), []);
+    });
+
+    test('[legacy-t213] LEGACY_SSH_INSECURE_REASON is the exception of the config; a blank reason is refused in production', async () => {
+      load('production', {
+        LEGACY_SSH_HOST: 'batch.invalid',
+        LEGACY_SSH_USER: 'deploy',
+        LEGACY_SSH_PASSWORD: 'p',
+        LEGACY_SSH_IS_HOST_KEY_UNCHECKED: 'true',
+        LEGACY_SSH_INSECURE_REASON: 'batch host on a closed network',
+      });
+      const ssh = LegacySsh.create().configure(LEGACY_SSH_CONFIG).attach();
+      testMatch.like(ssh.$leyyo.options(), {
+        insecure: { reason: 'batch host on a closed network' },
+      });
+      await assert.rejects(ssh.connect(), LegacyUnavailableError);
+      testMatch.like(transportPolicy.exceptions(), [{ kind: 'ssh', address: 'batch.invalid:22' }]);
+      const blank = LegacySsh.create('blank')
+        .configure({
+          ...optionsOf(),
+          host: 'batch.invalid',
+          hostFingerprint: undefined,
+          isHostKeyUnchecked: true,
+          insecure: { reason: '' },
+        })
+        .attach();
+      const refused = await testTool.rejectionOf(blank.connect());
+      assert.equal((refused as DeveloperError).code, 'leyyo.core.transport.no-reason');
     });
   });
 

@@ -1,5 +1,12 @@
 import type { Readable } from 'node:stream';
-import { DeveloperError, logger, networkErrors, type HookSet } from '@leyyo/core';
+import {
+  DeveloperError,
+  logger,
+  networkErrors,
+  transportPolicy,
+  type HookSet,
+  type TransportTls,
+} from '@leyyo/core';
 import {
   LegacyAuthenticationError,
   LegacyBase,
@@ -357,10 +364,14 @@ export class LegacyImap extends LegacyBase<ImapFlow, LegacyImapOptions> {
 
   /**
    * Creates imapflow's client and logs in; the options win over `.native(...)`.
-   * @throws {DeveloperError} `leyyo.legacy.imap.missing-credentials`.
+   * @throws {DeveloperError} `leyyo.legacy.imap.missing-credentials`;
+   * `leyyo.core.transport.refused` off loopback without verified TLS and without an exception,
+   * `leyyo.core.transport.no-reason` for an exception without a reason in `staging` or
+   * `production`.
    */
   protected async open(): Promise<ImapFlow> {
-    const { password, accessToken } = this.resolved();
+    const options = this.resolved();
+    const { password, accessToken } = options;
     if (!password && !accessToken) {
       throw new DeveloperError(
         'leyyo.legacy.imap.missing-credentials',
@@ -374,6 +385,7 @@ export class LegacyImap extends LegacyBase<ImapFlow, LegacyImapOptions> {
     }
     const library = (this.library ?? {}) as Partial<ImapFlowOptions>;
     this.warnOwned(library, OWN_KEYS);
+    this._checkTransport(options, library);
     if (password && accessToken) {
       log.warn('The access token of the options wins over the password', {
         connection: this.name,
@@ -620,6 +632,33 @@ export class LegacyImap extends LegacyBase<ImapFlow, LegacyImapOptions> {
         this._reconnecting = undefined;
       });
     return this._reconnecting;
+  }
+
+  /**
+   * Reports the connection to the transport policy of `@leyyo/core` (common-1660): off loopback it
+   * needs IMAPS or a required STARTTLS with the certificate verified, unless it has an exception
+   * (`insecure`).
+   * @throws {DeveloperError} `leyyo.core.transport.refused`, `leyyo.core.transport.no-reason`.
+   * @see RFC 8314
+   */
+  private _checkTransport(options: LegacyImapOptions, library: Partial<ImapFlowOptions>): void {
+    const isSecure = options.secure ?? true;
+    const isChecked = library.tls?.rejectUnauthorized !== false;
+    // Without `secure` the driver requires STARTTLS unless `.native({ doSTARTTLS: false })`.
+    const tls: TransportTls =
+      isSecure || library.doSTARTTLS !== false ? (isChecked ? 'verified' : 'unverified') : 'none';
+    const { host } = options;
+    const port = options.port ?? (isSecure ? 993 : 143);
+    transportPolicy.check({
+      kind: 'imap',
+      name: this.name,
+      address: `${host.includes(':') ? `[${host}]` : host}:${String(port)}`,
+      tls,
+      hasCredentials: true,
+      insecure: options.insecure,
+      setting:
+        'LEGACY_IMAP_SECURE, the tls and doSTARTTLS of .native(...) (a private CA: tls: { ca }), or LEGACY_IMAP_INSECURE_REASON',
+    });
   }
 
   /** A new client of imapflow from the options and `.native(...)`, connected and logged in. */

@@ -1,4 +1,11 @@
-import { Config, Field, Sealed, Secret } from '@leyyo/core';
+import {
+  Config,
+  Field,
+  Sealed,
+  Secret,
+  TransportInsecureConfig,
+  type TransportInsecure,
+} from '@leyyo/core';
 import type { LegacyOptions } from '@leyyo/legacy';
 import type { LegacyFtpSecurity } from '../legacy-ftp-security.ts';
 
@@ -18,8 +25,20 @@ export interface LegacyFtpOptions extends LegacyOptions {
   readonly user?: string | undefined;
   /** The password of the user; basic-ftp's `guest` when missing. */
   readonly password?: string | undefined;
-  /** `none` (the default), `explicit` FTPS or `implicit` FTPS. */
+  /**
+   * `none` (plain FTP), `explicit` FTPS (`AUTH TLS`, required: a server that cannot upgrade fails
+   * the open) or `implicit` FTPS. When missing: `explicit` off loopback, `none` on loopback
+   * (`localhost`, `127.0.0.1`, `::1`). Off loopback `none` opens only with `insecure`.
+   * @see RFC 4217
+   */
   readonly security?: LegacyFtpSecurity | undefined;
+  /**
+   * The exception from the transport policy of `@leyyo/core` (common-1660): off loopback the
+   * connection needs FTPS with the server's certificate verified unless it has
+   * `insecure: { reason }`, which lets `security: 'none'` or `rejectUnauthorized: false` through.
+   * The reason is required in `staging` and `production`.
+   */
+  readonly insecure?: TransportInsecure | undefined;
   /**
    * The folder every path is relative to, absolute (`/data/in`) or relative to the login folder
    * (`in`); the login folder when missing. It must exist: the driver never creates it.
@@ -48,9 +67,14 @@ export class LegacyFtpConfig implements LegacyFtpOptions {
   @Field('leyyo.core.PlainText | undefined') @Sealed() user: string | undefined;
   /** `LEGACY_FTP_PASSWORD`: the password of the user. */
   @Field('leyyo.core.PlainText | undefined') @Secret() @Sealed() password: string | undefined;
-  /** `LEGACY_FTP_SECURITY`: `none` (the default), `explicit` or `implicit`. */
+  /**
+   * `LEGACY_FTP_SECURITY`: `none`, `explicit` or `implicit`; `explicit` off loopback and `none` on
+   * loopback when missing.
+   */
   @Field('leyyo.legacy.ftp.LegacyFtpSecurity | undefined') @Sealed() security:
     LegacyFtpSecurity | undefined;
+  /** `LEGACY_FTP_INSECURE_REASON`: the exception from the transport policy, with its reason. */
+  @Field(TransportInsecureConfig) @Sealed() insecure!: TransportInsecureConfig;
   /** `LEGACY_FTP_ROOT`: the folder every path is relative to; the login folder when missing. */
   @Field('leyyo.core.PlainText | undefined') @Sealed() root: string | undefined;
   /** `LEGACY_FTP_CONNECT_TIMEOUT_MS`: how long connecting and logging in may take. */

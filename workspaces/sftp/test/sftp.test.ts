@@ -4,7 +4,7 @@ import { Readable } from 'node:stream';
 import { text } from 'node:stream/consumers';
 import { afterAll, afterEach, beforeAll, describe, test, vi } from 'vitest';
 import { strict as assert } from 'node:assert';
-import { config, envSource, Logger } from '@leyyo/core';
+import { config, DeveloperError, envSource, Logger, transportPolicy } from '@leyyo/core';
 import { testMatch, testTool } from '@leyyo/core/testing';
 import {
   LegacyAuthenticationError,
@@ -545,5 +545,42 @@ describe('config', () => {
     const sftp = LegacySftp.create().configure(LEGACY_SFTP_CONFIG).attach();
     config.load({ sources: [envSource()] });
     assert.throws(() => sftp.$leyyo.options());
+  });
+
+  test('[legacy-t214] reports sftp to the transport policy: an unchecked host key off loopback needs LEGACY_SFTP_INSECURE_REASON', async () => {
+    try {
+      config.load({
+        sources: [
+          testTool.source({
+            DEPLOY_ENV: 'production',
+            LEGACY_SFTP_HOST: 'exchange.invalid',
+            LEGACY_SFTP_USER: 'ada',
+            LEGACY_SFTP_PASSWORD: 'secret',
+            LEGACY_SFTP_IS_HOST_KEY_UNCHECKED: 'true',
+            LEGACY_SFTP_OPEN_HOST: 'exchange.invalid',
+            LEGACY_SFTP_OPEN_USER: 'ada',
+            LEGACY_SFTP_OPEN_IS_HOST_KEY_UNCHECKED: 'true',
+            LEGACY_SFTP_OPEN_INSECURE_REASON: 'exchange on a closed network',
+          }),
+        ],
+      });
+      const refused = LegacySftp.create().configure(LEGACY_SFTP_CONFIG).attach();
+      const error = await testTool.rejectionOf(refused.connect());
+      assert.ok(error instanceof DeveloperError);
+      assert.equal(error.code, 'leyyo.core.transport.refused');
+      testMatch.like(error.params, { kind: 'sftp', tls: 'unverified', hasCredentials: true });
+      const excepted = LegacySftp.create('open').configure(LEGACY_SFTP_CONFIG).attach();
+      await assert.rejects(excepted.connect(), LegacyUnavailableError);
+      testMatch.like(transportPolicy.exceptions(), [
+        {
+          kind: 'sftp',
+          name: 'open',
+          address: 'exchange.invalid:22',
+          reason: 'exchange on a closed network',
+        },
+      ]);
+    } finally {
+      transportPolicy.$testReset();
+    }
   });
 });

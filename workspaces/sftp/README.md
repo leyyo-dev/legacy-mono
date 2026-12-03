@@ -58,7 +58,7 @@ LegacySftp.create('inbox') // LEGACY_SFTP_INBOX_* with the config, or the option
 
 `.configure(...)` takes the options of `@leyyo/legacy-ssh` (`host`, `port`, `user`, `password`,
 `privateKey`, `passphrase`, `hostFingerprint` (required, as for SSH), `isHostKeyUnchecked`,
-`connectTimeoutMs`, `timeoutMs`, `keepaliveIntervalMs`, `keepaliveCountMax`, with the defaults of
+`insecure`, `connectTimeoutMs`, `timeoutMs`, `keepaliveIntervalMs`, `keepaliveCountMax`, with the defaults of
 SSH: 20 seconds to connect, 5 minutes for one operation, a keepalive every 15 seconds and 3
 unanswered ones drop the connection; `0` turns a limit off) and `root`: the
 folder on the server every path is relative to, absolute or relative to the login folder (the login
@@ -66,6 +66,13 @@ folder when missing). The driver never creates it; it is checked when the connec
 call; at start only for an eager connection), and a missing root or one that is no folder fails
 that opening (`DeveloperError` `leyyo.legacy.sftp.invalid-root`), which stops the start only for an
 eager connection. `.native(...)` takes ssh2's `ConnectConfig`, as for SSH.
+
+The connection is reported to the transport policy of `@leyyo/core` as kind `sftp`, by the rules
+of `@leyyo/legacy-ssh`: a pinned `hostFingerprint` goes anywhere; `isHostKeyUnchecked` opens only
+to a loopback server, to the trusted network (`TRANSPORT_TRUSTED_HOSTS`) or with
+`insecure: { reason }` (`LEGACY_SFTP_INSECURE_REASON`), else it fails with
+`leyyo.core.transport.refused`. **Behaviour change (2026-12-03, common-1660):** `IS_LOCAL` and
+`DEPLOY_ENV=development` no longer allow an unchecked host key of a remote server.
 
 ## Operations
 
@@ -132,6 +139,7 @@ those of `@leyyo/legacy-ssh`.
 | `LEGACY_SFTP_PASSPHRASE`               | text \| undefined    | (optional) | secret |         |
 | `LEGACY_SFTP_HOST_FINGERPRINT`         | text \| undefined    | (optional) |        |         |
 | `LEGACY_SFTP_IS_HOST_KEY_UNCHECKED`    | boolean \| undefined | (optional) |        |         |
+| `LEGACY_SFTP_INSECURE_REASON`          | text \| undefined    | (optional) |        |         |
 | `LEGACY_SFTP_ROOT`                     | text \| undefined    | (optional) |        |         |
 | `LEGACY_SFTP_CONNECT_TIMEOUT_MS`       | integer \| undefined | (optional) |        |         |
 | `LEGACY_SFTP_TIMEOUT_MS`               | integer \| undefined | (optional) |        |         |

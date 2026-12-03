@@ -1,6 +1,13 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { Agent } from 'node:https';
-import { BaseError, DeveloperError, logger, type HookSet } from '@leyyo/core';
+import {
+  BaseError,
+  DeveloperError,
+  logger,
+  transportPolicy,
+  type HookSet,
+  type TransportTls,
+} from '@leyyo/core';
 import {
   LegacyAuthenticationError,
   LegacyBase,
@@ -261,7 +268,10 @@ export class LegacySoap extends LegacyBase<Client, LegacySoapOptions, LegacySoap
   /**
    * Loads the WSDL and creates the client; the options win over `.native(...)`, and its `tls`
    * over its `httpsAgent`.
-   * @throws {DeveloperError} `leyyo.legacy.soap.missing-user`.
+   * @throws {DeveloperError} `leyyo.legacy.soap.missing-user`; `leyyo.core.transport.refused` for
+   * an `http://` WSDL or service address off loopback without an exception,
+   * `leyyo.core.transport.no-reason` for an exception without a reason in `staging` or
+   * `production`.
    */
   protected async open(): Promise<Client> {
     const options = this.resolved();
@@ -286,6 +296,11 @@ export class LegacySoap extends LegacyBase<Client, LegacySoapOptions, LegacySoap
       log.warn('httpsAgent of .native(...) is overridden by its tls', {
         connection: this.name,
       });
+    }
+    const agent = tls === undefined ? givenAgent : undefined;
+    this._checkTransport(wsdlUrl, options, agent);
+    if (endpoint !== undefined) {
+      this._checkTransport(endpoint, options, agent);
     }
     const ownAgent = tls === undefined ? undefined : this._agentOf(tls);
     const basic =
@@ -340,6 +355,10 @@ export class LegacySoap extends LegacyBase<Client, LegacySoapOptions, LegacySoap
       this._transport = transport;
       this._ownAgent = ownAgent;
       this._probeUrl = endpoint ?? this._locationOf(client);
+      if (endpoint === undefined && this._probeUrl !== undefined) {
+        // The service's address comes from the WSDL: checked once it is known, before any call.
+        this._checkTransport(this._probeUrl, options, agent);
+      }
       // The calls go to the service: its origin gets the headers and the credentials too.
       if (this._probeUrl !== undefined && !transport.trust(this._probeUrl)) {
         log.warn(
@@ -474,6 +493,42 @@ export class LegacySoap extends LegacyBase<Client, LegacySoapOptions, LegacySoap
       ...(ca === undefined
         ? {}
         : { ca: typeof ca === 'string' || Buffer.isBuffer(ca) ? ca : [...ca] }),
+    });
+  }
+
+  /**
+   * Reports an address the connection opens (the WSDL's, the service's) to the transport policy of
+   * `@leyyo/core` (common-1660): off loopback it is `https://` with the certificate verified,
+   * unless the connection has an exception (`insecure`). A local file opens no connection.
+   * @param address the WSDL's or the service's address.
+   * @param options the options of the connection.
+   * @param agent the `httpsAgent` of `.native(...)`, whose `rejectUnauthorized: false` makes TLS
+   * unverified; the agent of `tls` always verifies.
+   * @throws {DeveloperError} `leyyo.core.transport.refused`, `leyyo.core.transport.no-reason`.
+   */
+  private _checkTransport(address: string, options: LegacySoapOptions, agent?: Agent): void {
+    const protocol = URL.parse(address)?.protocol;
+    if (protocol !== 'http:' && protocol !== 'https:') {
+      return;
+    }
+    const tls: TransportTls =
+      protocol === 'http:'
+        ? 'none'
+        : agent?.options.rejectUnauthorized === false
+          ? 'unverified'
+          : 'verified';
+    const hasAuthorization = Object.keys(options.headers ?? {}).some(
+      (i) => i.toLowerCase() === 'authorization',
+    );
+    transportPolicy.check({
+      kind: 'soap',
+      name: this.name,
+      address,
+      tls,
+      hasCredentials: (options.security ?? 'none') !== 'none' || hasAuthorization,
+      insecure: options.insecure,
+      setting:
+        'LEGACY_SOAP_WSDL_URL and LEGACY_SOAP_ENDPOINT (https://; a private CA: .native({ tls: { ca } })), or LEGACY_SOAP_INSECURE_REASON',
     });
   }
 

@@ -58,8 +58,8 @@ LegacySsh.create('batch') // LEGACY_SSH_BATCH_* with the config, or the options:
 ```
 
 `.configure(...)` takes `host` (required), `port` (`22`), `user` (required), `password`,
-`privateKey` (the key's text), `passphrase`, `hostFingerprint` (required), `isHostKeyUnchecked`
-the options every legacy connection has (`connectTimeoutMs`, `timeoutMs`), `keepaliveIntervalMs`
+`privateKey` (the key's text), `passphrase`, `hostFingerprint` (required), `isHostKeyUnchecked`,
+`insecure` (the exception from the transport policy, `{ reason }`; see below), the options every legacy connection has (`connectTimeoutMs`, `timeoutMs`), `keepaliveIntervalMs`
 and `keepaliveCountMax`. With a password, keyboard-interactive logins are answered with it too.
 
 The defaults only stop waiting forever on a server that went silent; they never cut normal work
@@ -80,11 +80,41 @@ within 5 seconds (it went silent) gets its socket destroyed, with a warning.
 (`ssh-keyscan -p 22 host | ssh-keygen -lf -`). A server with another key is refused with
 `LegacyAuthenticationError`. Without it the connection does not open
 (`leyyo.legacy.ssh.missing-host-fingerprint`): anyone on the network path could pose as the server.
-Only on a developer machine (`IS_LOCAL=true`) or with `DEPLOY_ENV=development`,
-`isHostKeyUnchecked: true` takes any host key and logs a warning with the fingerprint seen once;
-anywhere else it stops the connection too (`leyyo.legacy.ssh.host-key-unchecked`). The environment
-is `deployment.environment` of `@leyyo/core`: a process that states neither `DEPLOY_ENV` nor
-`NODE_ENV` counts as production, so it checks the host key.
+
+## The host key and the transport policy
+
+Every connection is reported to the transport policy of `@leyyo/core` (`transportPolicy`,
+common-1660) when it opens: kind `ssh`, `host:port`, with the credentials. A pinned
+`hostFingerprint` is `verified` and goes anywhere. `isHostKeyUnchecked: true` takes any host key
+(and logs a warning with the fingerprint seen, once); it is `unverified`, so it opens only:
+
+- to a loopback server (`localhost`, `127.0.0.1`, `::1`: a container on the developer machine), in
+  every environment;
+- to a host of the trusted network of the deployment (`TRANSPORT_TRUSTED_HOSTS` with
+  `TRANSPORT_TRUSTED_REASON`);
+- with an exception and its reason, `insecure: { reason }` or `LEGACY_SSH_INSECURE_REASON`. The
+  reason is required in `staging` and `production`; every exception is warned about once and listed
+  in the health output (`transport-exceptions`).
+
+Anywhere else the open fails with `leyyo.core.transport.refused`.
+
+```ts
+LegacySsh.create('batch')
+  .configure({
+    host: 'batch.corp.example',
+    user: 'deploy',
+    privateKey,
+    isHostKeyUnchecked: true,
+    insecure: { reason: 'batch host on a closed network' },
+  })
+  .attach();
+```
+
+**Behaviour change (2026-12-03, common-1660):** before, `isHostKeyUnchecked` was allowed by
+`IS_LOCAL=true` or `DEPLOY_ENV=development` for any host and refused elsewhere
+(`leyyo.legacy.ssh.host-key-unchecked`, gone now). A development setup that skips the host check of
+a remote server now needs `insecure: { reason }` (or, better, `hostFingerprint`); a loopback server
+needs nothing, also in production.
 
 `.native(...)` takes ssh2's `ConnectConfig` without what the options set (`host`, `port`,
 `username`, `password`, `privateKey`, `passphrase`, `hostVerifier`, `hostHash`, `readyTimeout`):
@@ -142,6 +172,7 @@ soon as it is ready, so no session stays open.
 | `LEGACY_SSH_PASSPHRASE`            | text \| undefined    | (optional) | secret |         |
 | `LEGACY_SSH_HOST_FINGERPRINT`      | text \| undefined    | (optional) |        |         |
 | `LEGACY_SSH_IS_HOST_KEY_UNCHECKED` | boolean \| undefined | (optional) |        |         |
+| `LEGACY_SSH_INSECURE_REASON`       | text \| undefined    | (optional) |        |         |
 | `LEGACY_SSH_CONNECT_TIMEOUT_MS`    | integer \| undefined | (optional) |        |         |
 | `LEGACY_SSH_TIMEOUT_MS`            | integer \| undefined | (optional) |        |         |
 | `LEGACY_SSH_KEEPALIVE_INTERVAL_MS` | integer \| undefined | (optional) |        |         |
@@ -158,7 +189,7 @@ The package defines no error classes; it uses those of `@leyyo/legacy`.
 ## Developer error codes
 
 - `leyyo.legacy.ssh.missing-host-fingerprint`: a connection without `hostFingerprint` (and without `isHostKeyUnchecked`).
-- `leyyo.legacy.ssh.host-key-unchecked`: `isHostKeyUnchecked` outside a developer machine and the development environment.
+- `leyyo.core.transport.refused` (of `@leyyo/core`): `isHostKeyUnchecked` off loopback without an exception.
 - `leyyo.legacy.ssh.memory-unknown-command`: `LegacySshMemory` was asked a command it has no answer for.
 
 ## Testing without a server

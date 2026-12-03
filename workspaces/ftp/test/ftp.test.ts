@@ -7,8 +7,10 @@ import {
   config,
   ConfigLoadError,
   connections,
+  DeveloperError,
   envSource,
   ServiceUnavailableError,
+  transportPolicy,
 } from '@leyyo/core';
 import { testMatch, testTool } from '@leyyo/core/testing';
 import {
@@ -462,6 +464,107 @@ describe('FTP without a server', () => {
       await ftp.close();
       await new Promise((resolve) => server.close(resolve));
     }
+  });
+});
+
+describe('transport policy (common-1660)', () => {
+  afterEach(() => {
+    config.$testReset();
+    transportPolicy.$testReset();
+    vi.restoreAllMocks();
+  });
+
+  /** Loads a config of `environment` with `values`. */
+  const load = (environment: string, values: Record<string, string> = {}): void => {
+    config.load({ sources: [testTool.source({ DEPLOY_ENV: environment, ...values })] });
+  };
+
+  /** Records what basic-ftp is asked to connect with; no server is reached. */
+  const recordAccess = (): unknown[] => {
+    const given: unknown[] = [];
+    vi.spyOn(basicFtp.Client.prototype, 'access').mockImplementation((options) => {
+      given.push(options);
+      return Promise.reject(new Error('no server in this test'));
+    });
+    return given;
+  };
+
+  test('[legacy-t215] without security, basic-ftp gets explicit FTPS off loopback and plain FTP on loopback', async () => {
+    load('test');
+    const given = recordAccess();
+    for (const [name, host] of [
+      ['remote', 'ftp.bank.example'],
+      ['local', '127.0.0.1'],
+    ] as const) {
+      const ftp = LegacyFtp.create(name).configure({ host, user: 'u', password: 'p' }).attach();
+      await assert.rejects(ftp.connect());
+    }
+    testMatch.like(given, [
+      { host: 'ftp.bank.example', port: 21, secure: true },
+      { host: '127.0.0.1', port: 21, secure: false },
+    ]);
+    testMatch.same(transportPolicy.exceptions(), []);
+  });
+
+  test('[legacy-t216] off loopback plain FTP or unverified FTPS is refused in production; an exception lets it through', async () => {
+    load('production');
+    const given = recordAccess();
+    for (const [name, security, secureOptions, tls] of [
+      ['plain', 'none', undefined, 'none'],
+      ['unchecked', 'implicit', { rejectUnauthorized: false }, 'unverified'],
+    ] as const) {
+      const ftp = LegacyFtp.create(name)
+        .configure({ host: 'ftp.bank.example', password: 'p', security })
+        .native(secureOptions === undefined ? {} : { secureOptions })
+        .attach();
+      const error = await testTool.rejectionOf(ftp.connect());
+      assert.ok(error instanceof DeveloperError);
+      assert.equal(error.code, 'leyyo.core.transport.refused');
+      testMatch.like(error.params, { kind: 'ftp', name, tls, hasCredentials: true });
+    }
+    assert.equal(given.length, 0);
+    const verified = LegacyFtp.create('verified')
+      .configure({ host: 'ftp.bank.example', security: 'implicit' })
+      .native({ secureOptions: { ca: 'a private CA' } })
+      .attach();
+    await assert.rejects(verified.connect(), LegacySystemError);
+    const excepted = LegacyFtp.create('excepted')
+      .configure({
+        host: 'ftp.bank.example',
+        password: 'p',
+        security: 'none',
+        insecure: { reason: 'bank line on a closed network' },
+      })
+      .attach();
+    await assert.rejects(excepted.connect(), LegacySystemError);
+    testMatch.like(given, [{ secure: 'implicit', port: 990 }, { secure: false }]);
+    testMatch.like(transportPolicy.exceptions(), [
+      {
+        kind: 'ftp',
+        name: 'excepted',
+        address: 'ftp.bank.example:21',
+        tls: 'none',
+        reason: 'bank line on a closed network',
+      },
+    ]);
+  });
+
+  test('[legacy-t217] LEGACY_FTP_INSECURE_REASON is the exception of the config; a blank reason is refused in production', async () => {
+    load('production', {
+      LEGACY_FTP_HOST: 'ftp.bank.example',
+      LEGACY_FTP_SECURITY: 'none',
+      LEGACY_FTP_INSECURE_REASON: 'bank line on a closed network',
+    });
+    recordAccess();
+    const ftp = LegacyFtp.create().configure(LEGACY_FTP_CONFIG).attach();
+    testMatch.like(ftp.$leyyo.options(), { insecure: { reason: 'bank line on a closed network' } });
+    await assert.rejects(ftp.connect(), LegacySystemError);
+    testMatch.like(transportPolicy.exceptions(), [{ kind: 'ftp', name: 'main', tls: 'none' }]);
+    const blank = LegacyFtp.create('blank')
+      .configure({ host: 'ftp.bank.example', security: 'none', insecure: { reason: '' } })
+      .attach();
+    const error = await testTool.rejectionOf(blank.connect());
+    assert.equal((error as DeveloperError).code, 'leyyo.core.transport.no-reason');
   });
 });
 

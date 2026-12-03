@@ -57,7 +57,8 @@ LegacyImap.create('billing')
 
 `.configure(...)` takes `host` and `user` (required), `port` (`993` with `secure`, `143` without
 it), `secure` (TLS from the start, the default; with `false` the connection must upgrade with
-STARTTLS before it logs in), `password` or `accessToken` (OAuth2, XOAUTH2; it wins over the
+STARTTLS before it logs in), `insecure` (the exception from the transport policy, `{ reason }`;
+see below), `password` or `accessToken` (OAuth2, XOAUTH2; it wins over the
 password), `connectTimeoutMs` (90 seconds, imapflow's, when missing), `timeoutMs` (how long the
 server may stay silent; 5 minutes, imapflow's, when missing), `lockTimeoutMs` (how long an
 operation waits for the mailbox lock another one holds; 30 seconds when missing, then
@@ -65,8 +66,23 @@ operation waits for the mailbox lock another one holds; 30 seconds when missing,
 `download` may go unread; 60 seconds when missing). `0` turns a limit off.
 `.native(...)` takes imapflow's options without `host`, `port`, `secure`, `auth`,
 `connectionTimeout` and `socketTimeout`: `tls`, `doSTARTTLS` (`false` allows a cleartext login on
-a local test server), `servername`, `proxy`, IDLE, the limits of a response, and a `logger`
+a local test server, off loopback only with `insecure`), `servername`, `proxy`, IDLE, the limits of a response, and a `logger`
 (imapflow logs nothing without one).
+
+## TLS: the transport policy
+
+The connection is reported to the transport policy of `@leyyo/core` (`transportPolicy`, kind
+`imap`, `host:port`, common-1660) when it opens: IMAPS, or the STARTTLS the driver requires
+without `secure`, with the server's certificate verified, goes anywhere (RFC 8314); the defaults
+do not change. **Behaviour change (2026-12-03):** off loopback, `.native({ doSTARTTLS: false })`
+without `secure` (a cleartext login) or `.native({ tls: { rejectUnauthorized: false } })` now fails
+the open with `leyyo.core.transport.refused`, in every environment; on loopback (`localhost`,
+`127.0.0.1`, `::1`: a local test server) nothing changes. Fix: give the server's CA,
+`.native({ tls: { ca } })`; or, when something else protects the path, an exception with its
+reason, `insecure: { reason }` or `LEGACY_IMAP_INSECURE_REASON`; a host of the trusted network of
+the deployment (`TRANSPORT_TRUSTED_HOSTS`) needs none. The reason is required in `staging` and
+`production`; every exception is warned about once and listed in the health output
+(`transport-exceptions`).
 
 ## Operations
 
@@ -132,6 +148,7 @@ It starts with `INBOX`; `deliver` makes a missing mailbox. `search` understands 
 | `LEGACY_IMAP_HOST`                     | text                 | (required) |        |         |
 | `LEGACY_IMAP_PORT`                     | integer \| undefined | (optional) |        |         |
 | `LEGACY_IMAP_SECURE`                   | boolean \| undefined | (optional) |        |         |
+| `LEGACY_IMAP_INSECURE_REASON`          | text \| undefined    | (optional) |        |         |
 | `LEGACY_IMAP_USER`                     | text                 | (required) |        |         |
 | `LEGACY_IMAP_PASSWORD`                 | text \| undefined    | (optional) | secret |         |
 | `LEGACY_IMAP_ACCESS_TOKEN`             | text \| undefined    | (optional) | secret |         |

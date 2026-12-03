@@ -1,7 +1,13 @@
 import { afterEach, beforeAll, describe, test, vi } from 'vitest';
 import { strict as assert } from 'node:assert';
 import { createServer, type Socket } from 'node:net';
-import { config, DeveloperError, envSource, ServiceUnavailableError } from '@leyyo/core';
+import {
+  config,
+  DeveloperError,
+  envSource,
+  ServiceUnavailableError,
+  transportPolicy,
+} from '@leyyo/core';
 import { testMatch, testTool } from '@leyyo/core/testing';
 import {
   LegacyAuthenticationError,
@@ -344,6 +350,124 @@ describe.skipIf(url === undefined)('LDAP server', () => {
     assert.notEqual(await db.findOne('(uid=ali)'), undefined);
     assert.equal(db.native.isBound, true);
     await db.close();
+  });
+});
+
+describe('transport policy (common-1660)', () => {
+  afterEach(() => {
+    config.$testReset();
+    transportPolicy.$testReset();
+    vi.restoreAllMocks();
+  });
+
+  /** Loads a config of `environment` with `values`. */
+  const load = (environment: string, values: Record<string, string> = {}): void => {
+    config.load({ sources: [testTool.source({ DEPLOY_ENV: environment, ...values })] });
+  };
+
+  /** Records the StartTLS upgrades and the binds; no server is reached. */
+  const record = (): string[] => {
+    const calls: string[] = [];
+    vi.spyOn(ldapts.Client.prototype, 'startTLS').mockImplementation(function (this: {
+      host: string;
+    }) {
+      calls.push(`startTLS ${this.host}`);
+      return Promise.resolve();
+    });
+    vi.spyOn(ldapts.Client.prototype, 'bind').mockImplementation(function (this: { host: string }) {
+      calls.push(`bind ${this.host}`);
+      return Promise.resolve();
+    });
+    return calls;
+  };
+
+  test('[legacy-t218] without startTls, an ldap:// URL is upgraded with StartTLS off loopback and not on loopback', async () => {
+    load('production');
+    const calls = record();
+    for (const [name, at] of [
+      ['remote', 'ldap://dir.corp.example:389'],
+      ['local', 'ldap://127.0.0.1:389'],
+      ['ldaps', 'ldaps://ad.corp.example:636'],
+    ] as const) {
+      const ldap = LegacyLdap.create(name)
+        .configure({ url: at, bindDn: 'cn=svc', password: 'p' })
+        .attach();
+      await ldap.connect();
+      await ldap.close();
+    }
+    testMatch.same(calls, [
+      'startTLS dir.corp.example',
+      'bind dir.corp.example',
+      'bind 127.0.0.1',
+      'bind ad.corp.example',
+    ]);
+    testMatch.same(transportPolicy.exceptions(), []);
+  });
+
+  test('[legacy-t219] off loopback a plain bind or unverified TLS is refused in production; an exception lets it through', async () => {
+    load('production');
+    const calls = record();
+    for (const [name, options, native, tls] of [
+      ['plain', { url: 'ldap://dir.corp.example', startTls: false }, {}, 'none'],
+      [
+        'unchecked',
+        { url: 'ldaps://ad.corp.example' },
+        { tlsOptions: { rejectUnauthorized: false } },
+        'unverified',
+      ],
+    ] as const) {
+      const ldap = LegacyLdap.create(name)
+        .configure({ ...options, bindDn: 'cn=svc', password: 'p' })
+        .native(native)
+        .attach();
+      const error = await testTool.rejectionOf(ldap.connect());
+      assert.ok(error instanceof DeveloperError);
+      assert.equal(error.code, 'leyyo.core.transport.refused');
+      testMatch.like(error.params, { kind: 'ldap', name, tls, hasCredentials: true });
+    }
+    assert.equal(calls.length, 0);
+    const excepted = LegacyLdap.create('excepted')
+      .configure({
+        url: 'ldap://dir.corp.example',
+        startTls: false,
+        bindDn: 'cn=svc',
+        password: 'p',
+        insecure: { reason: 'directory on a closed network' },
+      })
+      .attach();
+    await excepted.connect();
+    await excepted.close();
+    testMatch.same(calls, ['bind dir.corp.example']);
+    testMatch.like(transportPolicy.exceptions(), [
+      {
+        kind: 'ldap',
+        name: 'excepted',
+        address: 'ldap://dir.corp.example',
+        tls: 'none',
+        reason: 'directory on a closed network',
+      },
+    ]);
+  });
+
+  test('[legacy-t220] LEGACY_LDAP_INSECURE_REASON is the exception of the config; a blank reason is refused in production', async () => {
+    load('production', {
+      LEGACY_LDAP_URL: 'ldap://dir.corp.example:389',
+      LEGACY_LDAP_START_TLS: 'false',
+      LEGACY_LDAP_INSECURE_REASON: 'directory on a closed network',
+    });
+    record();
+    const ldap = LegacyLdap.create().configure(LEGACY_LDAP_CONFIG).attach();
+    testMatch.like(ldap.$leyyo.options(), {
+      insecure: { reason: 'directory on a closed network' },
+    });
+    await ldap.connect();
+    await ldap.close();
+    testMatch.like(transportPolicy.exceptions(), [{ kind: 'ldap', name: 'main', tls: 'none' }]);
+    const blank = LegacyLdap.create('blank')
+      .configure({ url: 'ldap://dir.corp.example', startTls: false, insecure: { reason: '' } })
+      .attach();
+    const error = await testTool.rejectionOf(blank.connect());
+    assert.equal((error as DeveloperError).code, 'leyyo.core.transport.no-reason');
   });
 });
 

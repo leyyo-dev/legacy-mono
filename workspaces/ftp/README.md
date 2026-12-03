@@ -56,11 +56,35 @@ LegacyFtp.create('bank')
 
 `.configure(...)` takes `host` (required), `port` (`21`; `990` with `security: 'implicit'`),
 `user` (`anonymous` when missing), `password`, `security` (`none`, `explicit` FTPS with
-`AUTH TLS`, or `implicit` FTPS), `root`, `connectTimeoutMs` and `timeoutMs` (how long the server
+`AUTH TLS`, or `implicit` FTPS; `explicit` off loopback and `none` on loopback when missing),
+`insecure` (the exception from the transport policy, `{ reason }`; see below), `root`, `connectTimeoutMs` and `timeoutMs` (how long the server
 may stay silent; basic-ftp's 30 s when missing, `0` for no limit; it also bounds connecting while
 `connectTimeoutMs` is missing). `.native(...)` takes basic-ftp's TLS options
 (`secureOptions`: a CA, `rejectUnauthorized`, a client certificate; used only with FTPS) and its
 client options (`allowSeparateTransferHost`, `maxListingBytes`). The options win over it.
+
+## TLS: the transport policy
+
+**Behaviour change (2026-12-03, common-1660):** `security` was `none` by default, so the password
+and the files went in plain text. Now the connection is reported to the transport policy of
+`@leyyo/core` (`transportPolicy`, kind `ftp`, `host:port`) when it opens, and off loopback it needs
+FTPS with the server's certificate verified, in every environment (RFC 4217):
+
+- Without `security`, a server off loopback gets explicit FTPS (`AUTH TLS`, required: a server
+  that cannot upgrade fails the open); a loopback one (`localhost`, `127.0.0.1`, `::1`: a
+  container on the developer machine) gets plain FTP, as before.
+- `security: 'none'`, or FTPS with `.native({ secureOptions: { rejectUnauthorized: false } })`, off
+  loopback fails the open with `leyyo.core.transport.refused`.
+- Fix: give the server's CA, `.native({ secureOptions: { ca: bankCa } })`, never
+  `rejectUnauthorized: false`; or, when something else protects the path (a bank line on a closed
+  network), `security: 'none'` with an exception and its reason, `insecure: { reason }` or
+  `LEGACY_FTP_INSECURE_REASON`; a host of the
+  trusted network of the deployment (`TRANSPORT_TRUSTED_HOSTS`) needs none. The reason is required
+  in `staging` and `production`; every exception is warned about once and listed in the health
+  output (`transport-exceptions`). The exception never changes the default: a plain server off
+  loopback still needs `security: 'none'`.
+
+## How it works
 
 - **Paths** are POSIX paths relative to `root` (`reports/2026/a.csv`): an absolute path (a leading
   `/`), one with `..` or the root where a file is needed is a `LegacyRequestError`, thrown by the
@@ -108,17 +132,18 @@ certificate the client does not trust, too) `LegacySystemError`.
 
 ## Environment variables
 
-| Key                                   | Type                           | Default      | Secret |
-| ------------------------------------- | ------------------------------ | ------------ | ------ |
-| `LEGACY_FTP_HOST`                     | text                           | (required)   |        |
-| `LEGACY_FTP_PORT`                     | integer \| undefined           | 21 / 990     |        |
-| `LEGACY_FTP_USER`                     | text \| undefined              | `anonymous`  |        |
-| `LEGACY_FTP_PASSWORD`                 | text \| undefined              |              | secret |
-| `LEGACY_FTP_SECURITY`                 | `none`, `explicit`, `implicit` | `none`       |        |
-| `LEGACY_FTP_ROOT`                     | text \| undefined              | login folder |        |
-| `LEGACY_FTP_CONNECT_TIMEOUT_MS`       | integer \| undefined           |              |        |
-| `LEGACY_FTP_TIMEOUT_MS`               | integer \| undefined           | 30000        |        |
-| `LEGACY_FTP_DOWNLOAD_IDLE_TIMEOUT_MS` | integer \| undefined           |              |        |
+| Key                                   | Type                           | Default                                     | Secret |
+| ------------------------------------- | ------------------------------ | ------------------------------------------- | ------ |
+| `LEGACY_FTP_HOST`                     | text                           | (required)                                  |        |
+| `LEGACY_FTP_PORT`                     | integer \| undefined           | 21 / 990                                    |        |
+| `LEGACY_FTP_USER`                     | text \| undefined              | `anonymous`                                 |        |
+| `LEGACY_FTP_PASSWORD`                 | text \| undefined              |                                             | secret |
+| `LEGACY_FTP_SECURITY`                 | `none`, `explicit`, `implicit` | `explicit` off loopback, `none` on loopback |        |
+| `LEGACY_FTP_INSECURE_REASON`          | text \| undefined              |                                             |        |
+| `LEGACY_FTP_ROOT`                     | text \| undefined              | login folder                                |        |
+| `LEGACY_FTP_CONNECT_TIMEOUT_MS`       | integer \| undefined           |                                             |        |
+| `LEGACY_FTP_TIMEOUT_MS`               | integer \| undefined           | 30000                                       |        |
+| `LEGACY_FTP_DOWNLOAD_IDLE_TIMEOUT_MS` | integer \| undefined           |                                             |        |
 
 Read only when a connection is configured with `LEGACY_FTP_CONFIG` (on demand); a connection
 named other than `main` reads the same keys with its name after the prefix

@@ -1,13 +1,6 @@
 import { createHash } from 'node:crypto';
 import { Readable } from 'node:stream';
-import {
-  CommonConfig,
-  config,
-  deployment,
-  DeveloperError,
-  logger,
-  type HookSet,
-} from '@leyyo/core';
+import { DeveloperError, logger, transportPolicy, type HookSet } from '@leyyo/core';
 import {
   LegacyAuthenticationError,
   LegacyBase,
@@ -179,8 +172,9 @@ export class LegacySsh<O extends LegacySshOptions = LegacySshOptions> extends Le
 
   /**
    * Connects the client of the library: the options win over `.native(...)`.
-   * @throws {DeveloperError} `leyyo.legacy.ssh.missing-host-fingerprint` without `hostFingerprint`,
-   * `leyyo.legacy.ssh.host-key-unchecked` for `isHostKeyUnchecked` outside a developer machine.
+   * @throws {DeveloperError} `leyyo.legacy.ssh.missing-host-fingerprint` without `hostFingerprint`;
+   * `leyyo.core.transport.refused` for `isHostKeyUnchecked` off loopback without an exception,
+   * `leyyo.core.transport.no-reason` for an exception without a reason in `staging` or `production`.
    */
   protected async open(): Promise<Client> {
     this._isClosing = false;
@@ -417,55 +411,39 @@ export class LegacySsh<O extends LegacySshOptions = LegacySshOptions> extends Le
   }
 
   /**
-   * The fingerprint the host key is checked against; `undefined` only for `isHostKeyUnchecked` on
-   * a developer machine or in the development environment.
+   * The fingerprint the host key is checked against; `undefined` only for `isHostKeyUnchecked`.
+   * Reports the connection to the transport policy of `@leyyo/core` (common-1660): a pinned host
+   * key is `verified`; an unchecked one is `unverified`, so it opens only on loopback, to the
+   * trusted network or with an exception (`insecure`).
    * @throws {DeveloperError} `leyyo.legacy.ssh.missing-host-fingerprint`,
-   * `leyyo.legacy.ssh.host-key-unchecked`.
+   * `leyyo.core.transport.refused`, `leyyo.core.transport.no-reason`.
    */
   private _fingerprintOf(options: O): string | undefined {
     const { hostFingerprint, isHostKeyUnchecked } = options;
-    if (hostFingerprint !== undefined && hostFingerprint.trim() !== '') {
-      return hostFingerprint;
-    }
-    if (isHostKeyUnchecked !== true) {
+    const isPinned = hostFingerprint !== undefined && hostFingerprint.trim() !== '';
+    if (!isPinned && isHostKeyUnchecked !== true) {
       throw new DeveloperError(
         'leyyo.legacy.ssh.missing-host-fingerprint',
         `The SSH connection ${this.name} has no hostFingerprint`,
         {
           connection: this.name,
           hint: 'Without the host key check anyone on the network path can pose as the server.',
-          fix: "Set hostFingerprint (or <PREFIX>_HOST_FINGERPRINT) to the server's key, as `ssh-keygen -lf <key>.pub` prints it: SHA256:...\nOn a developer machine only: isHostKeyUnchecked: true.",
+          fix: "Set hostFingerprint (or <PREFIX>_HOST_FINGERPRINT) to the server's key, as `ssh-keygen -lf <key>.pub` prints it: SHA256:...\nOn loopback only, or with insecure: { reason } (<PREFIX>_INSECURE_REASON): isHostKeyUnchecked: true.",
         },
       );
     }
-    if (!this._isDevelopment()) {
-      throw new DeveloperError(
-        'leyyo.legacy.ssh.host-key-unchecked',
-        `The SSH connection ${this.name} skips the host key check outside development`,
-        {
-          connection: this.name,
-          hint: 'isHostKeyUnchecked is only for a developer machine (IS_LOCAL) or DEPLOY_ENV development.',
-          fix: 'Remove isHostKeyUnchecked and set hostFingerprint to the SHA256:... fingerprint of the server.',
-        },
-      );
-    }
-    return undefined;
-  }
-
-  /**
-   * Whether the application runs on a developer machine or in development; `false` before the
-   * config is loaded. The environment is `deployment.environment`, `production` until `DEPLOY_ENV`
-   * or `NODE_ENV` states it, never `CommonConfig.deployEnv`, which falls back to `development`.
-   */
-  private _isDevelopment(): boolean {
-    try {
-      if (!config.isLoaded) {
-        return false;
-      }
-      return config.get(CommonConfig).isLocal || deployment.environment === 'development';
-    } catch {
-      return false;
-    }
+    const prefix = `LEGACY_${this.tech.toUpperCase()}`;
+    const host = options.host;
+    transportPolicy.check({
+      kind: this.tech,
+      name: this.name,
+      address: `${host.includes(':') ? `[${host}]` : host}:${String(options.port ?? 22)}`,
+      tls: isPinned ? 'verified' : 'unverified',
+      hasCredentials: options.password !== undefined || options.privateKey !== undefined,
+      insecure: options.insecure,
+      setting: `${prefix}_HOST_FINGERPRINT (the server's SHA256:... key, never isHostKeyUnchecked), or ${prefix}_INSECURE_REASON`,
+    });
+    return isPinned ? hostFingerprint : undefined;
   }
 
   /** Whether the server's host key is the one of `hostFingerprint`; any key without it. */

@@ -57,7 +57,8 @@ LegacyLdap.create('ad')
 
 `.configure(...)` takes `url` (required, `ldap://` or `ldaps://`), `bindDn` and `password` (the
 service account; anonymous without them), `baseDn` (where searches start), `startTls` (upgrade an
-`ldap://` connection before the bind), `connectTimeoutMs` (10 seconds when missing) and
+`ldap://` connection before the bind; `true` off loopback and `false` on loopback when missing),
+`insecure` (the exception from the transport policy, `{ reason }`; see below), `connectTimeoutMs` (10 seconds when missing) and
 `timeoutMs` (30 seconds for one request, the bind included, when missing); `0` turns a limit off.
 ldapts would wait without a limit for both: these defaults only stop waiting forever on a silent
 server. A request over `timeoutMs` fails with `LegacyTimeoutError` and ldapts drops its socket; the
@@ -65,6 +66,25 @@ next operation connects again. `.native(...)` takes
 ldapts' `ClientOptions` without `url`, `timeout`, `connectTimeout` and `autoRebind`: `tlsOptions`
 (a CA, `rejectUnauthorized`), which serve `ldaps://` and StartTLS alike, `strictDN`,
 `createConnection`.
+
+## TLS: the transport policy
+
+**Behaviour change (2026-12-03, common-1660):** an `ldap://` URL without `startTls` bound in plain
+text, the service password included. Now the connection is reported to the transport policy of
+`@leyyo/core` (`transportPolicy`, kind `ldap`, its URL) when it opens, and off loopback it needs
+`ldaps://` or StartTLS with the server's certificate verified, in every environment (RFC 4513):
+
+- Without `startTls`, an `ldap://` URL off loopback is upgraded with StartTLS before the bind (a
+  server that cannot upgrade fails the open); on loopback (`localhost`, `127.0.0.1`, `::1`) it
+  stays plain, as before.
+- `startTls: false` on an `ldap://` URL, or `.native({ tlsOptions: { rejectUnauthorized: false } })`,
+  off loopback fails the open with `leyyo.core.transport.refused`.
+- Fix: give the directory's CA, `.native({ tlsOptions: { ca: [corporateCa] } })`, never
+  `rejectUnauthorized: false`; or, when something else protects the path, `startTls: false` with
+  an exception and its reason, `insecure: { reason }` or `LEGACY_LDAP_INSECURE_REASON`; a host of
+  the trusted network of the deployment (`TRANSPORT_TRUSTED_HOSTS`) needs none. The reason is
+  required in `staging` and `production`; every exception is warned about once and listed in the
+  health output (`transport-exceptions`).
 
 ## Operations
 
@@ -137,6 +157,7 @@ substring, `>=`, `<=`, `&`, `|` and `!` filters (approximate and extensible ones
 | `LEGACY_LDAP_PASSWORD`           | text \| undefined    | (optional) | secret |         |
 | `LEGACY_LDAP_BASE_DN`            | text \| undefined    | (optional) |        |         |
 | `LEGACY_LDAP_START_TLS`          | boolean \| undefined | (optional) |        |         |
+| `LEGACY_LDAP_INSECURE_REASON`    | text \| undefined    | (optional) |        |         |
 | `LEGACY_LDAP_CONNECT_TIMEOUT_MS` | integer \| undefined | (optional) |        |         |
 | `LEGACY_LDAP_TIMEOUT_MS`         | integer \| undefined | (optional) |        |         |
 

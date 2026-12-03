@@ -1,4 +1,11 @@
-import { Config, Field, Sealed, Secret } from '@leyyo/core';
+import {
+  Config,
+  Field,
+  Sealed,
+  Secret,
+  TransportInsecureConfig,
+  type TransportInsecure,
+} from '@leyyo/core';
 import type { LegacyOptions } from '@leyyo/legacy';
 
 /** The FQN of `LegacyLdapConfig`, its token in `.configure(...)`. */
@@ -20,8 +27,20 @@ export interface LegacyLdapOptions extends LegacyOptions {
   readonly password?: string | undefined;
   /** Where searches start when they name no base: `dc=example,dc=com`. */
   readonly baseDn?: string | undefined;
-  /** Whether an `ldap://` connection is upgraded with StartTLS before it binds. */
+  /**
+   * Whether an `ldap://` connection is upgraded with StartTLS before it binds; a server that cannot
+   * upgrade fails the open. When missing: `true` off loopback, `false` on loopback (`localhost`,
+   * `127.0.0.1`, `::1`). Off loopback `ldap://` with `startTls: false` opens only with `insecure`.
+   * @see RFC 4513
+   */
   readonly startTls?: boolean | undefined;
+  /**
+   * The exception from the transport policy of `@leyyo/core` (common-1660): off loopback the
+   * connection needs `ldaps://` or StartTLS with the server's certificate verified unless it has
+   * `insecure: { reason }`, which lets a plain `ldap://` or `rejectUnauthorized: false` through.
+   * The reason is required in `staging` and `production`.
+   */
+  readonly insecure?: TransportInsecure | undefined;
 }
 
 /**
@@ -39,8 +58,13 @@ export class LegacyLdapConfig implements LegacyLdapOptions {
   @Field('leyyo.core.PlainText | undefined') @Secret() @Sealed() password: string | undefined;
   /** `LEGACY_LDAP_BASE_DN`: where searches start when they name no base. */
   @Field('leyyo.core.PlainText | undefined') @Sealed() baseDn: string | undefined;
-  /** `LEGACY_LDAP_START_TLS`: whether an `ldap://` connection is upgraded with StartTLS. */
+  /**
+   * `LEGACY_LDAP_START_TLS`: whether an `ldap://` connection is upgraded with StartTLS; `true` off
+   * loopback and `false` on loopback when missing.
+   */
   @Field('boolean | undefined') @Sealed() startTls: boolean | undefined;
+  /** `LEGACY_LDAP_INSECURE_REASON`: the exception from the transport policy, with its reason. */
+  @Field(TransportInsecureConfig) @Sealed() insecure!: TransportInsecureConfig;
   /** `LEGACY_LDAP_CONNECT_TIMEOUT_MS`: how long connecting may take; 10 s when missing, `0` for no limit. */
   @Field('leyyo.core.Integer | undefined') connectTimeoutMs: number | undefined;
   /** `LEGACY_LDAP_TIMEOUT_MS`: how long one operation may take; 30 s when missing, `0` for no limit. */

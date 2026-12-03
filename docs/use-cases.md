@@ -85,8 +85,10 @@ to accept any host key, so anyone on the network path could pose as the server.
 
 **What Leyyo offers.** `LegacySsh` requires `hostFingerprint`, the SHA-256 fingerprint
 `ssh-keygen -l` prints; without it the connection does not open
-(`leyyo.legacy.ssh.missing-host-fingerprint`). `isHostKeyUnchecked` is allowed only on a developer
-machine. `exec` gives the output and the exit code.
+(`leyyo.legacy.ssh.missing-host-fingerprint`). `isHostKeyUnchecked` takes any key on a loopback
+server only; a remote one needs an exception of the transport policy of `@leyyo/core`,
+`insecure: { reason }` (`LEGACY_SSH_INSECURE_REASON`), listed in the health output. `exec` gives the
+output and the exit code.
 
 ```ts
 LegacySsh.create('batch')
@@ -114,7 +116,8 @@ passwords at login. Binding as the user on the shared client loses the service b
 **What Leyyo offers.** `LegacyLdap` binds as `bindDn` when it opens and binds again after the
 server dropped it; `authenticate(dn, password)` checks a password on a client of its own and
 answers `true` or `false`. `search`, `findOne`, `add`, `modify`, `delete` and `compare` cover the
-rest; StartTLS is an option.
+rest; off loopback an `ldap://` URL is upgraded with StartTLS unless `startTls: false`, which the
+transport policy of `@leyyo/core` lets through only with `insecure: { reason }`.
 
 ```ts
 const user = await ldap.findOne(`(uid=${uid})`, { attributes: ['mail', 'cn'] });

@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { PassThrough, Readable, Writable } from 'node:stream';
-import { logger, type HookSet } from '@leyyo/core';
+import { logger, transportPolicy, type HookSet, type TransportTls } from '@leyyo/core';
 import {
   LegacyAuthenticationError,
   LegacyBase,
@@ -23,6 +23,7 @@ import {
 } from '@leyyo/legacy';
 import type { AccessOptions, Client, ClientOptions, FileInfo, FileType, FTPError } from 'basic-ftp';
 import { LegacyFtpConfig, type LegacyFtpOptions } from './config/ftp.config.ts';
+import type { LegacyFtpSecurity } from './legacy-ftp-security.ts';
 import { basicFtpLibrary } from './library.ts';
 
 /**
@@ -377,12 +378,17 @@ export class LegacyFtp extends LegacyBase<Client, LegacyFtpOptions> implements L
 
   /**
    * Creates the client, logs in and checks the root; the options win over `.native(...)`.
+   * @throws {DeveloperError} `leyyo.core.transport.refused` off loopback without verified FTPS and
+   * without an exception, `leyyo.core.transport.no-reason` for an exception without a reason in
+   * `staging` or `production`.
    * @throws {LegacyNotFoundError} when the root does not exist, and the other error classes.
    */
   protected async open(): Promise<Client> {
-    const { timeoutMs, security } = this.resolved();
+    const options = this.resolved();
+    const { timeoutMs } = options;
     const { secureOptions, ...clientOptions } = this._library;
-    if (secureOptions !== undefined && (security ?? 'none') === 'none') {
+    this._checkTransport(options);
+    if (secureOptions !== undefined && this._securityOf(options) === 'none') {
       log.warn('secureOptions of .native(...) are not used without security', {
         connection: this.name,
       });
@@ -451,10 +457,48 @@ export class LegacyFtp extends LegacyBase<Client, LegacyFtpOptions> implements L
     }
   }
 
+  /**
+   * The TLS mode of the connection: `security`, else `explicit` off loopback and `none` on
+   * loopback.
+   */
+  private _securityOf(options: LegacyFtpOptions): LegacyFtpSecurity {
+    return options.security ?? (transportPolicy.isLoopback(options.host) ? 'none' : 'explicit');
+  }
+
+  /**
+   * Reports the control connection to the transport policy of `@leyyo/core` (common-1660): off
+   * loopback it needs FTPS with the certificate verified, unless it has an exception (`insecure`).
+   * The data connections go to the same server with the same protection.
+   * @throws {DeveloperError} `leyyo.core.transport.refused`, `leyyo.core.transport.no-reason`.
+   * @see RFC 4217
+   */
+  private _checkTransport(options: LegacyFtpOptions): void {
+    const mode = this._securityOf(options);
+    const tls: TransportTls =
+      mode === 'none'
+        ? 'none'
+        : this._library.secureOptions?.rejectUnauthorized === false
+          ? 'unverified'
+          : 'verified';
+    const { host } = options;
+    const port = options.port ?? (mode === 'implicit' ? 990 : 21);
+    transportPolicy.check({
+      kind: 'ftp',
+      name: this.name,
+      address: `${host.includes(':') ? `[${host}]` : host}:${String(port)}`,
+      tls,
+      hasCredentials: options.password !== undefined,
+      insecure: options.insecure,
+      setting:
+        'LEGACY_FTP_SECURITY (explicit or implicit; a private CA: .native({ secureOptions: { ca } })), or LEGACY_FTP_INSECURE_REASON',
+    });
+  }
+
   /** Connects the client, logs in and finds the absolute path of the root (`_login`). */
   private async _access(client: Client): Promise<void> {
-    const { host, port, user, password, security, root, connectTimeoutMs } = this.resolved();
-    const mode = security ?? 'none';
+    const options = this.resolved();
+    const { host, port, user, password, root, connectTimeoutMs } = options;
+    const mode = this._securityOf(options);
     const access = client.access({
       host,
       port: port ?? (mode === 'implicit' ? 990 : 21),

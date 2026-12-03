@@ -2,7 +2,7 @@ import { afterAll, afterEach, beforeAll, describe, test, vi } from 'vitest';
 import { strict as assert } from 'node:assert';
 import { PassThrough, Readable } from 'node:stream';
 import { text } from 'node:stream/consumers';
-import { config, DeveloperError, envSource } from '@leyyo/core';
+import { config, DeveloperError, envSource, transportPolicy } from '@leyyo/core';
 import { testMatch, testTool } from '@leyyo/core/testing';
 import {
   LegacyAuthenticationError,
@@ -460,6 +460,92 @@ describe.skipIf(host === undefined)('IMAP server', () => {
     assert.ok(two.length > 0);
     assert.notEqual(db.native, first);
     assert.equal(db.native.usable, true);
+  });
+});
+
+describe('transport policy (common-1660)', () => {
+  afterEach(() => {
+    config.$testReset();
+    transportPolicy.$testReset();
+    vi.restoreAllMocks();
+  });
+
+  /** Loads a config of `environment` with `values`. */
+  const load = (environment: string, values: Record<string, string> = {}): void => {
+    config.load({ sources: [testTool.source({ DEPLOY_ENV: environment, ...values })] });
+  };
+
+  const remote: LegacyImapOptions = { host: 'mail.corp.example', user: 'u', password: 'p' };
+
+  test('[legacy-t221] off loopback IMAPS or a required STARTTLS goes; no STARTTLS or an unchecked certificate is refused in production', async () => {
+    load('production');
+    const connect = vi.spyOn(imapflow.ImapFlow.prototype, 'connect').mockResolvedValue();
+    for (const [name, options] of [
+      ['imaps', remote],
+      ['starttls', { ...remote, secure: false }],
+      ['local', { ...remote, host: '127.0.0.1', secure: false }],
+    ] as const) {
+      const imap = LegacyImap.create(name)
+        .configure(options)
+        .native(name === 'local' ? relaxed : {})
+        .attach();
+      await imap.connect();
+    }
+    assert.equal(connect.mock.calls.length, 3);
+    for (const [name, secure, native, tls] of [
+      ['plain', false, { doSTARTTLS: false }, 'none'],
+      ['unchecked', true, { tls: { rejectUnauthorized: false } }, 'unverified'],
+    ] as const) {
+      const imap = LegacyImap.create(name)
+        .configure({ ...remote, secure })
+        .native(native)
+        .attach();
+      const error = await testTool.rejectionOf(imap.connect());
+      assert.ok(error instanceof DeveloperError);
+      assert.equal(error.code, 'leyyo.core.transport.refused');
+      testMatch.like(error.params, { kind: 'imap', name, tls, hasCredentials: true });
+    }
+    assert.equal(connect.mock.calls.length, 3);
+    testMatch.same(transportPolicy.exceptions(), []);
+  });
+
+  test('[legacy-t222] an exception from the options or LEGACY_IMAP_INSECURE_REASON lets a plain connection through; a blank reason is refused in production', async () => {
+    load('production', {
+      LEGACY_IMAP_HOST: 'mail.corp.example',
+      LEGACY_IMAP_USER: 'u',
+      LEGACY_IMAP_PASSWORD: 'p',
+      LEGACY_IMAP_SECURE: 'false',
+      LEGACY_IMAP_INSECURE_REASON: 'mail relay on a closed network',
+    });
+    vi.spyOn(imapflow.ImapFlow.prototype, 'connect').mockResolvedValue();
+    const main = LegacyImap.create()
+      .configure(LEGACY_IMAP_CONFIG)
+      .native({ doSTARTTLS: false })
+      .attach();
+    await main.connect();
+    const own = LegacyImap.create('own')
+      .configure({ ...remote, insecure: { reason: 'archive on a closed network' } })
+      .native({ tls: { rejectUnauthorized: false } })
+      .attach();
+    await own.connect();
+    testMatch.like(transportPolicy.exceptions(), [
+      {
+        kind: 'imap',
+        name: 'main',
+        address: 'mail.corp.example:143',
+        tls: 'none',
+        reason: 'mail relay on a closed network',
+      },
+      { kind: 'imap', name: 'own', address: 'mail.corp.example:993', tls: 'unverified' },
+    ]);
+    const error = await testTool.rejectionOf(
+      LegacyImap.create('blank-plain')
+        .configure({ ...remote, secure: false, insecure: { reason: '' } })
+        .native({ doSTARTTLS: false })
+        .attach()
+        .connect(),
+    );
+    assert.equal((error as DeveloperError).code, 'leyyo.core.transport.no-reason');
   });
 });
 

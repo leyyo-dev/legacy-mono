@@ -96,3 +96,23 @@ socket)`) fails that operation only (`LegacyTimeoutError`); basic-ftp closes the
      `close()` are logged.
    - SFTP: ssh2 sends nothing for a request on a closed channel and never answers it, so every
      call stops (`LegacyUnavailableError`) when its channel closes.
+9. **The transport policy of `@leyyo/core`** (common-1660, 2026-12-03). Every driver reports its
+   connection to `transportPolicy.check` when it opens (on its first operation, or at start when
+   it is eager), after its defaults and `.native(...)`: off loopback it needs verified TLS unless
+   the connection has `insecure: { reason }` (`LEGACY_<DRIVER>_INSECURE_REASON`) or its host is in
+   the trusted network (`TRANSPORT_TRUSTED_HOSTS`). No driver reads the environment for it.
+   | Driver    | Kind          | Reported as                                                                                                                                                                                                                                 | Default                                              |
+   | --------- | ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------- |
+   | SSH, SFTP | `ssh`, `sftp` | `verified` with `hostFingerprint`, `unverified` with `isHostKeyUnchecked`                                                                                                                                                                   | `hostFingerprint` required                           |
+   | FTP       | `ftp`         | `none` for `security: 'none'`; FTPS `verified`, `unverified` with `secureOptions.rejectUnauthorized: false` of `.native(...)`                                                                                                               | `explicit` off loopback, `none` on loopback          |
+   | LDAP      | `ldap`        | `ldaps://` or StartTLS `verified` (`unverified` with `tlsOptions.rejectUnauthorized: false`); `ldap://` without StartTLS `none`                                                                                                             | StartTLS on `ldap://` off loopback, none on loopback |
+   | IMAP      | `imap`        | IMAPS or the required STARTTLS `verified` (`unverified` with `tls.rejectUnauthorized: false`); `.native({ doSTARTTLS: false })` without `secure` `none`                                                                                     | `secure` (IMAPS)                                     |
+   | SOAP      | `soap`        | each `http(s)` address it opens (the WSDL, the endpoint or else the WSDL's service address): `http://` `none`, `https://` `verified` (`unverified` with an `httpsAgent` of `rejectUnauthorized: false`); a local WSDL file is no connection | the addresses as given                               |
+   - SSH: the host key check is SSH's server authentication, so an unchecked key is `unverified`
+     TLS to the policy. It replaces the earlier rule that allowed `isHostKeyUnchecked` only with
+     `IS_LOCAL` or `DEPLOY_ENV=development` (`leyyo.legacy.ssh.host-key-unchecked` is gone): now a
+     loopback server takes it in every environment, and a remote one needs the exception, in
+     development too.
+   - An exception lets the plain setting through; it never changes a default (like
+     `@leyyo/sql-postgres`): FTP off loopback is still `explicit` without `security: 'none'`, LDAP
+     still upgrades without `startTls: false`.
