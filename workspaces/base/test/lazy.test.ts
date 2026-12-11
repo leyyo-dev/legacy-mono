@@ -106,10 +106,11 @@ describe('a legacy connection opened on its first operation', () => {
     await third.close();
   });
 
-  test('[legacy-t208] the health check answers UP (idle) before the first operation, and asks the system after it', async () => {
+  test('[legacy-t208] the health check of an optional connection answers UP (idle) before the first operation, and asks the system after it; a required one is opened by its check', async () => {
     config.load({ sources: [testTool.source()] });
     const infra = testTool.infra();
-    const ftp = FakeLegacy.create('ftp').configure({}).attach();
+    const ftp = FakeLegacy.create('ftp').configure({}).optional().attach();
+    const needed = FakeLegacy.create('needed').configure({}).attach();
     const host = new LegacyHost();
     await host.connect();
     const check = infra.checks.get('legacy-ftp');
@@ -124,6 +125,12 @@ describe('a legacy connection opened on its first operation', () => {
     await ftp.echo('a');
     await check.check(new AbortController().signal);
     assert.ok(ftp.native.calls.includes('check'));
+    // A required connection left idle is opened by its check, so a system that is down reads DOWN
+    // before the first operation.
+    assert.equal(needed.openedClients.length, 0);
+    await infra.checks.get('legacy-needed')?.check(new AbortController().signal);
+    assert.equal(needed.openedClients.length, 1);
+    assert.equal(needed.isConnected, true);
     ftp.isDropped = true;
     await assert.rejects(
       Promise.resolve(check.check(new AbortController().signal)),
