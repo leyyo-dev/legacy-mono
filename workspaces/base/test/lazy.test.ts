@@ -83,7 +83,7 @@ describe('a legacy connection opened on its first operation', () => {
     config.$testReset();
     const broken = FakeLegacy.create('broken').configure({ eager: true }).attach();
     broken.failOpen = fakeLibraryError('unavailable', 'refused');
-    config.load({ sources: [testTool.source()] });
+    config.load({ sources: [testTool.source({ CONNECTIONS_START_TRIES: 1 })] });
     await assert.rejects(new LegacyHost().connect(), LegacyUnavailableError);
     connections.$testReset();
     legacies.$testReset();

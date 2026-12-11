@@ -1,0 +1,17 @@
+{
+  "leyyo.legacy.LegacyAuthenticationError": "2.0.0",
+  "leyyo.legacy.LegacyConfig": "2.0.0",
+  "leyyo.legacy.LegacyConfig.eager": "2.0.0",
+  "leyyo.legacy.LegacyConflictError": "2.0.0",
+  "leyyo.legacy.LegacyFileType": "2.0.0",
+  "leyyo.legacy.LegacyFileType#directory": "2.0.0",
+  "leyyo.legacy.LegacyFileType#file": "2.0.0",
+  "leyyo.legacy.LegacyFileType#other": "2.0.0",
+  "leyyo.legacy.LegacyFileType#symlink": "2.0.0",
+  "leyyo.legacy.LegacyNotFoundError": "2.0.0",
+  "leyyo.legacy.LegacyQuotaError": "2.0.0",
+  "leyyo.legacy.LegacyRequestError": "2.0.0",
+  "leyyo.legacy.LegacySystemError": "2.0.0",
+  "leyyo.legacy.LegacyTimeoutError": "2.0.0",
+  "leyyo.legacy.LegacyUnavailableError": "2.0.0"
+}
