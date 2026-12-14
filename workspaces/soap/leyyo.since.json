@@ -1,0 +1,21 @@
+{
+  "leyyo.legacy.soap.LegacySoapConfig": "2.0.0",
+  "leyyo.legacy.soap.LegacySoapConfig.connectTimeoutMs": "2.0.0",
+  "leyyo.legacy.soap.LegacySoapConfig.eager": "2.0.0",
+  "leyyo.legacy.soap.LegacySoapConfig.endpoint": "2.0.0",
+  "leyyo.legacy.soap.LegacySoapConfig.insecure": "2.0.0",
+  "leyyo.legacy.soap.LegacySoapConfig.maxResponseBytes": "2.0.0",
+  "leyyo.legacy.soap.LegacySoapConfig.password": "2.0.0",
+  "leyyo.legacy.soap.LegacySoapConfig.passwordType": "2.0.0",
+  "leyyo.legacy.soap.LegacySoapConfig.security": "2.0.0",
+  "leyyo.legacy.soap.LegacySoapConfig.timeoutMs": "2.0.0",
+  "leyyo.legacy.soap.LegacySoapConfig.user": "2.0.0",
+  "leyyo.legacy.soap.LegacySoapConfig.wsdlUrl": "2.0.0",
+  "leyyo.legacy.soap.LegacySoapPasswordType": "2.0.0",
+  "leyyo.legacy.soap.LegacySoapPasswordType#digest": "2.0.0",
+  "leyyo.legacy.soap.LegacySoapPasswordType#text": "2.0.0",
+  "leyyo.legacy.soap.LegacySoapSecurity": "2.0.0",
+  "leyyo.legacy.soap.LegacySoapSecurity#basic": "2.0.0",
+  "leyyo.legacy.soap.LegacySoapSecurity#none": "2.0.0",
+  "leyyo.legacy.soap.LegacySoapSecurity#ws-security": "2.0.0"
+}

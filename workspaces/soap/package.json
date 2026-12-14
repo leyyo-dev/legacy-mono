@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/legacy-soap",
-  "version": "2.0.18",
+  "version": "2.0.19",
   "description": "The SOAP driver of the Leyyo legacy base: calls of a WSDL's operations on the soap library",
   "keywords": [
     "leyyo",
@@ -10,6 +10,7 @@
     "web-services",
     "ws-security",
     "experimental",
+    "node-only",
     "typescript",
     "x-be-component",
     "x-mr-child"
@@ -46,7 +47,8 @@
     }
   },
   "files": [
-    "dist"
+    "dist",
+    "CHANGELOG.md"
   ],
   "engines": {
     "node": ">=24"

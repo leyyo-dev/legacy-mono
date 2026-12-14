@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/legacy-ssh",
-  "version": "2.0.19",
+  "version": "2.0.20",
   "description": "The SSH driver of the Leyyo legacy base, on ssh2: commands on a remote server over one kept-open SSH connection",
   "keywords": [
     "leyyo",
@@ -9,6 +9,7 @@
     "exec",
     "remote-command",
     "experimental",
+    "node-only",
     "typescript",
     "x-be-component",
     "x-mr-child"
@@ -45,7 +46,8 @@
     }
   },
   "files": [
-    "dist"
+    "dist",
+    "CHANGELOG.md"
   ],
   "engines": {
     "node": ">=24"

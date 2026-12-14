@@ -1,0 +1,5 @@
+{
+  "leyyo.legacy.sftp.LegacySftpConfig": "2.0.0",
+  "leyyo.legacy.sftp.LegacySftpConfig.downloadIdleTimeoutMs": "2.0.0",
+  "leyyo.legacy.sftp.LegacySftpConfig.root": "2.0.0"
+}

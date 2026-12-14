@@ -1,0 +1,18 @@
+{
+  "leyyo.legacy.ftp.LegacyFtpConfig": "2.0.0",
+  "leyyo.legacy.ftp.LegacyFtpConfig.connectTimeoutMs": "2.0.0",
+  "leyyo.legacy.ftp.LegacyFtpConfig.downloadIdleTimeoutMs": "2.0.0",
+  "leyyo.legacy.ftp.LegacyFtpConfig.eager": "2.0.0",
+  "leyyo.legacy.ftp.LegacyFtpConfig.host": "2.0.0",
+  "leyyo.legacy.ftp.LegacyFtpConfig.insecure": "2.0.0",
+  "leyyo.legacy.ftp.LegacyFtpConfig.password": "2.0.0",
+  "leyyo.legacy.ftp.LegacyFtpConfig.port": "2.0.0",
+  "leyyo.legacy.ftp.LegacyFtpConfig.root": "2.0.0",
+  "leyyo.legacy.ftp.LegacyFtpConfig.security": "2.0.0",
+  "leyyo.legacy.ftp.LegacyFtpConfig.timeoutMs": "2.0.0",
+  "leyyo.legacy.ftp.LegacyFtpConfig.user": "2.0.0",
+  "leyyo.legacy.ftp.LegacyFtpSecurity": "2.0.0",
+  "leyyo.legacy.ftp.LegacyFtpSecurity#explicit": "2.0.0",
+  "leyyo.legacy.ftp.LegacyFtpSecurity#implicit": "2.0.0",
+  "leyyo.legacy.ftp.LegacyFtpSecurity#none": "2.0.0"
+}

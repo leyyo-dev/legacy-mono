@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/legacy-sftp",
-  "version": "2.0.20",
+  "version": "2.0.21",
   "description": "The SFTP driver of the Leyyo legacy base, on ssh2: the files of a remote folder over SSH, with atomic writes",
   "keywords": [
     "leyyo",
@@ -9,6 +9,7 @@
     "ssh",
     "file-transfer",
     "experimental",
+    "node-only",
     "typescript",
     "x-be-component",
     "x-mr-child"
@@ -40,7 +41,8 @@
     }
   },
   "files": [
-    "dist"
+    "dist",
+    "CHANGELOG.md"
   ],
   "engines": {
     "node": ">=24"

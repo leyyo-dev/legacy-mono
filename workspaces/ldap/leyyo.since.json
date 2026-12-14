@@ -1,0 +1,16 @@
+{
+  "leyyo.legacy.ldap.LegacyLdapConfig": "2.0.0",
+  "leyyo.legacy.ldap.LegacyLdapConfig.baseDn": "2.0.0",
+  "leyyo.legacy.ldap.LegacyLdapConfig.bindDn": "2.0.0",
+  "leyyo.legacy.ldap.LegacyLdapConfig.connectTimeoutMs": "2.0.0",
+  "leyyo.legacy.ldap.LegacyLdapConfig.eager": "2.0.0",
+  "leyyo.legacy.ldap.LegacyLdapConfig.insecure": "2.0.0",
+  "leyyo.legacy.ldap.LegacyLdapConfig.password": "2.0.0",
+  "leyyo.legacy.ldap.LegacyLdapConfig.startTls": "2.0.0",
+  "leyyo.legacy.ldap.LegacyLdapConfig.timeoutMs": "2.0.0",
+  "leyyo.legacy.ldap.LegacyLdapConfig.url": "2.0.0",
+  "leyyo.legacy.ldap.LegacyLdapScope": "2.0.0",
+  "leyyo.legacy.ldap.LegacyLdapScope#base": "2.0.0",
+  "leyyo.legacy.ldap.LegacyLdapScope#one": "2.0.0",
+  "leyyo.legacy.ldap.LegacyLdapScope#sub": "2.0.0"
+}

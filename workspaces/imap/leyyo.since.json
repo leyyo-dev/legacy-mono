@@ -1,0 +1,15 @@
+{
+  "leyyo.legacy.imap.LegacyImapConfig": "2.0.0",
+  "leyyo.legacy.imap.LegacyImapConfig.accessToken": "2.0.0",
+  "leyyo.legacy.imap.LegacyImapConfig.connectTimeoutMs": "2.0.0",
+  "leyyo.legacy.imap.LegacyImapConfig.downloadIdleTimeoutMs": "2.0.0",
+  "leyyo.legacy.imap.LegacyImapConfig.eager": "2.0.0",
+  "leyyo.legacy.imap.LegacyImapConfig.host": "2.0.0",
+  "leyyo.legacy.imap.LegacyImapConfig.insecure": "2.0.0",
+  "leyyo.legacy.imap.LegacyImapConfig.lockTimeoutMs": "2.0.0",
+  "leyyo.legacy.imap.LegacyImapConfig.password": "2.0.0",
+  "leyyo.legacy.imap.LegacyImapConfig.port": "2.0.0",
+  "leyyo.legacy.imap.LegacyImapConfig.secure": "2.0.0",
+  "leyyo.legacy.imap.LegacyImapConfig.timeoutMs": "2.0.0",
+  "leyyo.legacy.imap.LegacyImapConfig.user": "2.0.0"
+}
