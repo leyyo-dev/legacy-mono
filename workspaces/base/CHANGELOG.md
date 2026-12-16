@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.30 (2026-12-16)
+
+Host starts its connections with connections.startAll (llm-12)
+
 ## 2.0.29 (2026-12-14)
 
 Mark the Node.js-only packages: the node-only keyword and the runtime line of the README (key.1.8)
