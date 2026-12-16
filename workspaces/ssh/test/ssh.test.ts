@@ -21,7 +21,7 @@ import {
   LegacyUnavailableError,
   legacies,
 } from '@leyyo/legacy';
-import { LEGACY_SSH_CONFIG, LegacySsh, type LegacySshOptions } from '@leyyo/legacy-ssh';
+import { LEGACY_SSH_CONFIG, LegacySsh, shellQuote, type LegacySshOptions } from '@leyyo/legacy-ssh';
 import { FAKE_PASSWORD, FAKE_USER, startFakeSshServer, type FakeSshServer } from './server.ts';
 
 // The server suite runs when LEGACY_SSH_HOST is set (the ly-openssh container: localhost, port
@@ -143,6 +143,17 @@ describe('fake SSH server', () => {
   });
 
   execSuite(3, (name) => LegacySsh.create(name).configure(optionsOf()).attach());
+
+  test('[legacy-t238] shellQuote makes one word of a value, nothing expanded (legacy-4)', async () => {
+    const ssh = LegacySsh.create('quoted').configure(optionsOf()).attach();
+    await ssh.connect();
+    try {
+      const value = "it's $HOME `id` *";
+      assert.equal((await ssh.exec(`printf %s ${shellQuote.of(value)}`)).stdout, value);
+    } finally {
+      await ssh.close();
+    }
+  });
 
   describe('connection', () => {
     test('[legacy-t182] connects again on the next operation after a drop', async () => {

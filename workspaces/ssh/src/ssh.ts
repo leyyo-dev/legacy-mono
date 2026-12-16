@@ -16,6 +16,7 @@ import {
 import type { Client, ClientChannel, ConnectConfig } from 'ssh2';
 import { LegacySshConfig, type LegacySshOptions } from './config/ssh.config.ts';
 import { ssh2Library } from './library.ts';
+import { shellQuote } from './shell-quote.ts';
 
 /**
  * The library's own options of `.native(...)`: ssh2's `ConnectConfig` (algorithms, keepalive, an
@@ -475,17 +476,12 @@ export class LegacySsh<O extends LegacySshOptions = LegacySshOptions> extends Le
         // The name comes with the call, so it is the caller's input, not a mistake of the code.
         throw new LegacyRequestError({ connection: this.name, op: 'exec', key });
       }
-      lines.push(`export ${key}=${this._quote(value)}`);
+      lines.push(`export ${key}=${shellQuote.of(value)}`);
     }
     if (cwd !== undefined) {
-      lines.push(`cd ${this._quote(cwd)} || exit 1`);
+      lines.push(`cd ${shellQuote.of(cwd)} || exit 1`);
     }
     return [...lines, command].join('\n');
-  }
-
-  /** A value in single quotes for a POSIX shell. */
-  private _quote(value: string): string {
-    return `'${value.replaceAll("'", `'\\''`)}'`;
   }
 
   /** Runs a command on a channel of its own and collects what it gives back. */

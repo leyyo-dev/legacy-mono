@@ -143,11 +143,13 @@ const { stdout, stderr, code, signal } = await ssh.exec('ls -1', {
   text. A non-zero exit code is a result, never an error (legacy-t175); `code` is `null` and
   `signal` is set (`SIGTERM`) when a signal ended it. `cwd` and `env` are set with a POSIX shell's
   `cd` and `export` before the command; a `cwd` that does not exist ends it with code `1`; an `env`
-  name that is not letters, digits and `_` is a `LegacyRequestError`. `stdin` is text, bytes or a
+  name that is not letters, digits and `_` is a `LegacyRequestError`. A value put into the command
+  itself is quoted with `shellQuote.of(value)`, one word with nothing expanded (legacy-t238). `stdin` is text, bytes or a
   stream; a command without it reads an empty input, and a stream that fails closes the channel and
   fails the call with the stream's error. A command longer than its timeout (`timeoutMs` of the
   call, else of the connection, 5 minutes by default, `0` for none) fails with `LegacyTimeoutError`
-  and its channel is closed; the connection stays up. A command that writes more than
+  and its channel is closed; the connection stays up. The command itself may run on: a closed
+  channel stops it only on servers that end a session's process with it (OpenSSH does). A command that writes more than
   `maxOutputBytes` (stdout and stderr together, 16 MiB by default) fails with `LegacyQuotaError` and
   its channel is closed.
 - `ping()` (the health check) runs `true` on the server.

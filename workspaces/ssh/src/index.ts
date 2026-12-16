@@ -14,3 +14,4 @@ export {
   type LegacySshNative,
 } from './ssh.ts';
 export type { Ssh2 } from './library.ts';
+export { shellQuote, type ShellQuote } from './shell-quote.ts';
