@@ -87,7 +87,6 @@ const NET_CODES: ReadonlySet<string> = new Set([
   'CONNECT_TIMEOUT',
   'GREETING_TIMEOUT',
   'UPGRADE_TIMEOUT',
-  'ETIMEOUT',
   'ProxyError',
   'EPROXY',
 ]);
