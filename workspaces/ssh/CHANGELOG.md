@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.22 (2026-12-16)
+
+Correct the README on a timed-out ssh command
+
 ## 2.0.21 (2026-12-16)
 
 Export shellQuote of the ssh driver (legacy-4)

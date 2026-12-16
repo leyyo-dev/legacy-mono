@@ -148,8 +148,9 @@ const { stdout, stderr, code, signal } = await ssh.exec('ls -1', {
   stream; a command without it reads an empty input, and a stream that fails closes the channel and
   fails the call with the stream's error. A command longer than its timeout (`timeoutMs` of the
   call, else of the connection, 5 minutes by default, `0` for none) fails with `LegacyTimeoutError`
-  and its channel is closed; the connection stays up. The command itself may run on: a closed
-  channel stops it only on servers that end a session's process with it (OpenSSH does). A command that writes more than
+  and its channel is closed; the connection stays up. The command itself may run on: without a
+  terminal a closed channel kills nothing on the server, the command ends only when it writes to its
+  closed output or ends by itself (todo legacy-4). A command that writes more than
   `maxOutputBytes` (stdout and stderr together, 16 MiB by default) fails with `LegacyQuotaError` and
   its channel is closed.
 - `ping()` (the health check) runs `true` on the server.
