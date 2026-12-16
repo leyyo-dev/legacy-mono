@@ -243,7 +243,7 @@ export class LegacyImapMemory extends LegacyImap {
       }
       const found = this._box(mailbox, 'download').messages.find((m) => m.uid === uid);
       if (found === undefined) {
-        throw new LegacyNotFoundError({ connection: this.name, op: 'download' });
+        throw new LegacyNotFoundError({ connection: this.name, driver: this.tech, op: 'download' });
       }
       return Promise.resolve(Readable.from([Buffer.from(found.source)]));
     });
@@ -370,7 +370,7 @@ export class LegacyImapMemory extends LegacyImap {
   private _box(mailbox: string, op: string): MemoryMailbox {
     const box = this._mailboxes.get(mailbox);
     if (box === undefined) {
-      throw new LegacyNotFoundError({ connection: this.name, op });
+      throw new LegacyNotFoundError({ connection: this.name, driver: this.tech, op });
     }
     return box;
   }
@@ -479,6 +479,7 @@ export class LegacyImapMemory extends LegacyImap {
       `The IMAP memory does not cover ${keys.join(', ')} of ${op}`,
       {
         connection: this.name,
+        driver: this.tech,
         op,
         keys,
         hint: 'LegacyImapMemory covers a subset of IMAP; its JSDoc lists what search, fetch and download understand.',

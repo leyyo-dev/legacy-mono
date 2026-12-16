@@ -9,6 +9,8 @@ export const LEGACY_DOWNLOAD_IDLE_TIMEOUT_MS = 60 * 1000;
 export interface LegacyDownloadGuardOptions {
   /** The name of the connection, for the timeout error. */
   readonly connection: string;
+  /** The technology of the driver (`this.tech`), for the timeout error. */
+  readonly driver: string;
   /** The operation that gave out the stream (`download`, `read-stream`). */
   readonly op: LegacyOperation;
   /**
@@ -37,7 +39,7 @@ export interface LegacyDownloadGuard {
 
 class LegacyDownloadGuardImpl implements LegacyDownloadGuard {
   wrap(content: Readable, options: LegacyDownloadGuardOptions): Readable {
-    const { connection, op, release } = options;
+    const { connection, driver, op, release } = options;
     const idleTimeoutMs = options.idleTimeoutMs ?? LEGACY_DOWNLOAD_IDLE_TIMEOUT_MS;
     let isReleased = false;
     const done = (): void => {
@@ -60,7 +62,7 @@ class LegacyDownloadGuardImpl implements LegacyDownloadGuard {
     out.on('error', () => undefined);
     if (idleTimeoutMs > 0) {
       timer = setTimeout(() => {
-        out.destroy(new LegacyTimeoutError({ connection, op, idleTimeoutMs }));
+        out.destroy(new LegacyTimeoutError({ connection, driver, op, idleTimeoutMs }));
       }, idleTimeoutMs);
     }
     finished(content, done);

@@ -139,6 +139,7 @@ export class LegacySoapMemory extends LegacySoap {
           'The WSDL has no such operation',
           {
             connection: this.name,
+            driver: this.tech,
             operation,
             hint: 'The SOAP service in memory knows the operations a test gave an answer.',
             fix: `Give the operation an answer first: memory.answer('${operation}', (args) => ({ ... })).`,

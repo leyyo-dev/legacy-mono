@@ -290,7 +290,7 @@ export class LegacySsh<O extends LegacySshOptions = LegacySshOptions> extends Le
       return;
     }
     if (this._isClosing) {
-      throw new LegacyUnavailableError({ connection: this.name, op: 'connect' });
+      throw new LegacyUnavailableError({ connection: this.name, driver: this.tech, op: 'connect' });
     }
     this._connecting ??= this._connect(native).finally(() => {
       this._connecting = undefined;
@@ -325,7 +325,7 @@ export class LegacySsh<O extends LegacySshOptions = LegacySshOptions> extends Le
     const expired = new Promise<never>((_resolve, reject) => {
       timer = setTimeout(() => {
         cancel?.();
-        reject(new LegacyTimeoutError({ connection: this.name, op, timeoutMs }));
+        reject(new LegacyTimeoutError({ connection: this.name, driver: this.tech, op, timeoutMs }));
       }, timeoutMs);
     });
     return Promise.race([work, expired]).finally(() => {
@@ -355,7 +355,9 @@ export class LegacySsh<O extends LegacySshOptions = LegacySshOptions> extends Le
         client.off('error', onError);
         client.off('close', onClose);
         if (this._isClosing) {
-          reject(new LegacyUnavailableError({ connection: this.name, op: 'connect' }));
+          reject(
+            new LegacyUnavailableError({ connection: this.name, driver: this.tech, op: 'connect' }),
+          );
           return;
         }
         this._isReady = true;
@@ -369,7 +371,9 @@ export class LegacySsh<O extends LegacySshOptions = LegacySshOptions> extends Le
       const onClose = (): void => {
         client.off('ready', onReady);
         client.off('error', onError);
-        reject(new LegacyUnavailableError({ connection: this.name, op: 'connect' }));
+        reject(
+          new LegacyUnavailableError({ connection: this.name, driver: this.tech, op: 'connect' }),
+        );
       };
       client.once('ready', onReady);
       client.once('error', onError);
@@ -428,6 +432,7 @@ export class LegacySsh<O extends LegacySshOptions = LegacySshOptions> extends Le
         `The SSH connection ${this.name} has no hostFingerprint`,
         {
           connection: this.name,
+          driver: this.tech,
           hint: 'Without the host key check anyone on the network path can pose as the server.',
           fix: "Set hostFingerprint (or <PREFIX>_HOST_FINGERPRINT) to the server's key, as `ssh-keygen -lf <key>.pub` prints it: SHA256:...\nOn loopback only, or with insecure: { reason } (<PREFIX>_INSECURE_REASON): isHostKeyUnchecked: true.",
         },
@@ -474,7 +479,7 @@ export class LegacySsh<O extends LegacySshOptions = LegacySshOptions> extends Le
     for (const [key, value] of Object.entries(env ?? {})) {
       if (!ENV_NAME.test(key)) {
         // The name comes with the call, so it is the caller's input, not a mistake of the code.
-        throw new LegacyRequestError({ connection: this.name, op: 'exec', key });
+        throw new LegacyRequestError({ connection: this.name, driver: this.tech, op: 'exec', key });
       }
       lines.push(`export ${key}=${shellQuote.of(value)}`);
     }
@@ -530,7 +535,14 @@ export class LegacySsh<O extends LegacySshOptions = LegacySshOptions> extends Le
           outputBytes += chunk.length;
           if (outputBytes > maxOutputBytes) {
             // Rejected before the close, which would resolve.
-            reject(new LegacyQuotaError({ connection: this.name, op, maxOutputBytes }));
+            reject(
+              new LegacyQuotaError({
+                connection: this.name,
+                driver: this.tech,
+                op,
+                maxOutputBytes,
+              }),
+            );
             stdout.length = 0;
             stderr.length = 0;
             opened.close();

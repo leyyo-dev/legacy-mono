@@ -221,6 +221,7 @@ export abstract class LegacyBase<
         'The native client exists once the connection is open',
         {
           connection: this.name,
+          driver: this.tech,
           hint: 'The client of the library is made when the connection opens: at bootstrap when it is eager, else on its first operation, or by connect().',
           fix: 'Read native after the first operation of the connection, or await connection.connect() first; eager: true (or LEGACY_EAGER=true) opens it at bootstrap.',
         },
@@ -333,7 +334,7 @@ export abstract class LegacyBase<
       return e;
     }
     const cls = this.errorClassOf(e) ?? LegacySystemError;
-    return cls.from(e, { connection: this.name, op });
+    return cls.from(e, { connection: this.name, driver: this.tech, op });
   }
 
   /**
@@ -405,7 +406,7 @@ export abstract class LegacyBase<
    */
   protected getOpenNative(op: string): N {
     if (this._native === undefined) {
-      throw new LegacyUnavailableError({ connection: this.name, op });
+      throw new LegacyUnavailableError({ connection: this.name, driver: this.tech, op });
     }
     return this._native;
   }

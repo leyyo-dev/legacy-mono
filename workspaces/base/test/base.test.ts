@@ -56,6 +56,7 @@ describe('host', () => {
     assert.ok(error instanceof LegacySystemError);
     testMatch.like(error.params, {
       connection: 'broken',
+      driver: 'fake',
       op: 'connect',
     });
   });
@@ -115,6 +116,7 @@ describe('operations', () => {
       assert.ok(mapped instanceof cls);
       testMatch.like((mapped as LegacySystemError).params, {
         connection: 'main',
+        driver: 'fake',
         op: 'echo',
       });
     }

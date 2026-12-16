@@ -90,7 +90,9 @@ Errors: `LegacyUnavailableError` (503: the system cannot be reached, the connect
 `LegacyAuthenticationError` (500: refused credentials or rights, a setup problem),
 `LegacyNotFoundError` (404), `LegacyConflictError` (409), `LegacyQuotaError` (429: a limit was
 reached, or the system was busy or throttled the client),
-`LegacyRequestError` (400) and `LegacySystemError`; the library's error is the cause.
+`LegacyRequestError` (400) and `LegacySystemError`; the library's error is the cause. Every error
+about a connection carries its name (`connection`, `main` by default), its driver (`driver`: `ftp`,
+`sftp`, `ssh`, `ldap`, `soap`, `imap`) and the operation (`op`) when one is known.
 
 ## Hooks
 

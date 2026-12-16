@@ -147,7 +147,7 @@ kps.native; // the Client of the soap library
 | HTTP 502/503, a refused or dropped connection                        | `LegacyUnavailableError`    |
 | a WSDL that does not parse, any other failure                        | `LegacySystemError`         |
 
-The params carry `connection`, `op`, the `faultCode`, `faultSubcode` (SOAP 1.2) and `faultString`
+The params carry `connection`, `driver`, `op`, the `faultCode`, `faultSubcode` (SOAP 1.2) and `faultString`
 of a Fault and the HTTP `status`; never the body of the answer (legacy-t237).
 
 <!-- lists:start -->

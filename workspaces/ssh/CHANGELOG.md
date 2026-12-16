@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.23 (2026-12-16)
+
+Errors about a connection carry connection, driver and op (dsr.10.4)
+
 ## 2.0.22 (2026-12-16)
 
 Correct the README on a timed-out ssh command

@@ -272,7 +272,7 @@ export class LegacyImap extends LegacyBase<ImapFlow, LegacyImapOptions> {
       }
       if (content === undefined) {
         lock.release();
-        throw new LegacyNotFoundError({ connection: this.name, op: 'download' });
+        throw new LegacyNotFoundError({ connection: this.name, driver: this.tech, op: 'download' });
       }
       return this._guarded(content, () => {
         lock.release();
@@ -377,6 +377,7 @@ export class LegacyImap extends LegacyBase<ImapFlow, LegacyImapOptions> {
         'An IMAP connection needs a password or an access token',
         {
           connection: this.name,
+          driver: this.tech,
           hint: 'The server signs in the user with a password (LOGIN) or an OAuth 2.0 access token (XOAUTH2).',
           fix: 'Set password (LEGACY_IMAP_PASSWORD) or accessToken (LEGACY_IMAP_ACCESS_TOKEN) in the options or the config.',
         },
@@ -531,7 +532,7 @@ export class LegacyImap extends LegacyBase<ImapFlow, LegacyImapOptions> {
     try {
       const done = await work();
       if (done === undefined) {
-        throw failure ?? new LegacySystemError({ connection: this.name, op });
+        throw failure ?? new LegacySystemError({ connection: this.name, driver: this.tech, op });
       }
       return done;
     } finally {
@@ -600,6 +601,7 @@ export class LegacyImap extends LegacyBase<ImapFlow, LegacyImapOptions> {
   private _guarded(content: Readable, release: () => void): Readable {
     return legacyDownloadGuard.wrap(content, {
       connection: this.name,
+      driver: this.tech,
       op: 'download',
       idleTimeoutMs: this.resolved().downloadIdleTimeoutMs,
       release,
@@ -622,7 +624,11 @@ export class LegacyImap extends LegacyBase<ImapFlow, LegacyImapOptions> {
         if (this._closes !== closes) {
           // The connection was closed while this one connected: it never stays open.
           next.close();
-          throw new LegacyUnavailableError({ connection: this.name, op: 'connect' });
+          throw new LegacyUnavailableError({
+            connection: this.name,
+            driver: this.tech,
+            op: 'connect',
+          });
         }
         this._flow = next;
         return next;

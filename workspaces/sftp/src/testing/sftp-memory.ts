@@ -62,7 +62,7 @@ export class LegacySftpMemory extends LegacySftp {
     hooks: HookSet<LegacyHook> | undefined,
   ) {
     super(name, settings, library, hooks);
-    this.files = new LegacyFilesMemory(this.name);
+    this.files = new LegacyFilesMemory(this.name, this.tech);
   }
 
   /**
@@ -166,6 +166,7 @@ export class LegacySftpMemory extends LegacySftp {
       `The SFTP server in memory has no ${call}`,
       {
         connection: this.name,
+        driver: this.tech,
         call,
         ...params,
         hint: 'An SFTP server in memory keeps files only (the calls of LegacyFiles); it runs no command and has no SFTP channel.',

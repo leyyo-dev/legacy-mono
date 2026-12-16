@@ -32,10 +32,15 @@ export class LegacyFilesMemory implements LegacyFiles {
   /** The entries by path; the root (`''`) is always a folder and is not kept here. */
   private readonly _nodes = new Map<string, MemoryNode>();
   private readonly _connection: string;
+  private readonly _driver: string;
 
-  /** Takes the name the errors give as their `connection`; `memory` by default. */
-  constructor(connection = 'memory') {
+  /**
+   * Takes the name the errors give as their `connection` and the technology they give as their
+   * `driver`; `memory` by default.
+   */
+  constructor(connection = 'memory', driver = 'memory') {
     this._connection = connection;
+    this._driver = driver;
   }
 
   /** The entries of a folder (`''` for the root), in name order. */
@@ -43,7 +48,11 @@ export class LegacyFilesMemory implements LegacyFiles {
     return this._try(() => {
       const rel = this._relative(path, 'list', true);
       if (this._typeOf(rel) !== 'directory') {
-        throw new LegacyNotFoundError({ connection: this._connection, op: 'list' });
+        throw new LegacyNotFoundError({
+          connection: this._connection,
+          driver: this._driver,
+          op: 'list',
+        });
       }
       return [...this._nodes.keys()]
         .filter((key) => this._parentOf(key) === rel)
@@ -86,11 +95,19 @@ export class LegacyFilesMemory implements LegacyFiles {
           ? Uint8Array.from(body)
           : new Uint8Array(await buffer(body));
     if (this._typeOf(this._parentOf(rel)) !== 'directory') {
-      throw new LegacyNotFoundError({ connection: this._connection, op: 'write' });
+      throw new LegacyNotFoundError({
+        connection: this._connection,
+        driver: this._driver,
+        op: 'write',
+      });
     }
     const type = this._typeOf(rel);
     if (type === 'directory' || (type === 'file' && options.canOverwrite === false)) {
-      throw new LegacyConflictError({ connection: this._connection, op: 'write' });
+      throw new LegacyConflictError({
+        connection: this._connection,
+        driver: this._driver,
+        op: 'write',
+      });
     }
     this._nodes.set(rel, { type: 'file', data, modifiedAt: new Date() });
   }
@@ -102,7 +119,11 @@ export class LegacyFilesMemory implements LegacyFiles {
       const target = this._relative(to, 'rename', false);
       const node = this._nodes.get(source);
       if (node === undefined || this._typeOf(this._parentOf(target)) !== 'directory') {
-        throw new LegacyNotFoundError({ connection: this._connection, op: 'rename' });
+        throw new LegacyNotFoundError({
+          connection: this._connection,
+          driver: this._driver,
+          op: 'rename',
+        });
       }
       if (source === target) {
         return;
@@ -113,7 +134,11 @@ export class LegacyFilesMemory implements LegacyFiles {
         (existing !== undefined && node.type === 'directory') ||
         target.startsWith(`${source}/`)
       ) {
-        throw new LegacyConflictError({ connection: this._connection, op: 'rename' });
+        throw new LegacyConflictError({
+          connection: this._connection,
+          driver: this._driver,
+          op: 'rename',
+        });
       }
       const moved = [...this._nodes].filter(
         ([key]) => key === source || key.startsWith(`${source}/`),
@@ -133,7 +158,11 @@ export class LegacyFilesMemory implements LegacyFiles {
       const rel = this._relative(path, 'remove', false);
       const type = this._typeOf(rel);
       if (type === 'directory') {
-        throw new LegacyConflictError({ connection: this._connection, op: 'remove' });
+        throw new LegacyConflictError({
+          connection: this._connection,
+          driver: this._driver,
+          op: 'remove',
+        });
       }
       this._nodes.delete(rel);
     });
@@ -148,7 +177,11 @@ export class LegacyFilesMemory implements LegacyFiles {
         const sub = parts.slice(0, index).join('/');
         const type = this._typeOf(sub);
         if (type === 'file') {
-          throw new LegacyConflictError({ connection: this._connection, op: 'mkdir' });
+          throw new LegacyConflictError({
+            connection: this._connection,
+            driver: this._driver,
+            op: 'mkdir',
+          });
         }
         if (type === undefined) {
           this._nodes.set(sub, {
@@ -170,7 +203,11 @@ export class LegacyFilesMemory implements LegacyFiles {
         return;
       }
       if (type === 'file' || [...this._nodes.keys()].some((key) => key.startsWith(`${rel}/`))) {
-        throw new LegacyConflictError({ connection: this._connection, op: 'rmdir' });
+        throw new LegacyConflictError({
+          connection: this._connection,
+          driver: this._driver,
+          op: 'rmdir',
+        });
       }
       this._nodes.delete(rel);
     });
@@ -185,7 +222,7 @@ export class LegacyFilesMemory implements LegacyFiles {
   private _file(path: string, op: string): MemoryNode {
     const node = this._nodes.get(this._relative(path, op, false));
     if (node?.type !== 'file') {
-      throw new LegacyNotFoundError({ connection: this._connection, op });
+      throw new LegacyNotFoundError({ connection: this._connection, driver: this._driver, op });
     }
     return node;
   }
@@ -220,7 +257,12 @@ export class LegacyFilesMemory implements LegacyFiles {
   private _relative(path: string, op: string, canBeRoot: boolean): string {
     const parts = path.split('/').filter((p) => p !== '' && p !== '.');
     if (path.startsWith('/') || parts.includes('..') || (!canBeRoot && parts.length === 0)) {
-      throw new LegacyRequestError({ connection: this._connection, op, path });
+      throw new LegacyRequestError({
+        connection: this._connection,
+        driver: this._driver,
+        op,
+        path,
+      });
     }
     return parts.join('/');
   }

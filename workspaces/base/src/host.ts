@@ -53,7 +53,12 @@ export class LegacyHost {
       name: connection.name,
       open: () => connection.connect(),
       probe: () => connections.probe(connection),
-      unavailable: () => new LegacyUnavailableError({ connection: connection.name, op: 'down' }),
+      unavailable: () =>
+        new LegacyUnavailableError({
+          connection: connection.name,
+          driver: connection.tech,
+          op: 'down',
+        }),
       direction: connection.direction,
       isEager: connection.$leyyo.isEager(),
     };

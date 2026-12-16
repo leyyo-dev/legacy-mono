@@ -218,6 +218,7 @@ export class LegacyFtp extends LegacyBase<Client, LegacyFtpOptions> implements L
             resolve(
               legacyDownloadGuard.wrap(stream, {
                 connection: this.name,
+                driver: this.tech,
                 op: 'read-stream',
                 idleTimeoutMs: this.resolved().downloadIdleTimeoutMs,
                 release: () => {
@@ -252,7 +253,7 @@ export class LegacyFtp extends LegacyBase<Client, LegacyFtpOptions> implements L
     const canOverwrite = options.canOverwrite ?? true;
     return this._op('write', async (client) => {
       if (!canOverwrite && (await this._stat(client, rel)) !== undefined) {
-        throw new LegacyConflictError({ connection: this.name, op: 'write' });
+        throw new LegacyConflictError({ connection: this.name, driver: this.tech, op: 'write' });
       }
       const slash = rel.lastIndexOf('/');
       const temp = `${rel.slice(0, slash + 1)}.${rel.slice(slash + 1)}.${randomUUID().slice(0, 8)}.part`;
@@ -270,7 +271,11 @@ export class LegacyFtp extends LegacyBase<Client, LegacyFtpOptions> implements L
           this._isCode(e, 550, 553) &&
           (await this._stat(client, this._parentOf(rel))) === undefined
         ) {
-          throw LegacyNotFoundError.from(e, { connection: this.name, op: 'write' });
+          throw LegacyNotFoundError.from(e, {
+            connection: this.name,
+            driver: this.tech,
+            op: 'write',
+          });
         }
         throw e;
       }
@@ -297,7 +302,7 @@ export class LegacyFtp extends LegacyBase<Client, LegacyFtpOptions> implements L
           (await this._stat(client, source)) === undefined ||
           (await this._stat(client, this._parentOf(target))) === undefined;
         const cls = isMissing ? LegacyNotFoundError : LegacyConflictError;
-        throw cls.from(e, { connection: this.name, op: 'rename' });
+        throw cls.from(e, { connection: this.name, driver: this.tech, op: 'rename' });
       }
     });
   }
@@ -320,7 +325,7 @@ export class LegacyFtp extends LegacyBase<Client, LegacyFtpOptions> implements L
           return;
         }
         throw entry.type === 'directory'
-          ? LegacyConflictError.from(e, { connection: this.name, op: 'remove' })
+          ? LegacyConflictError.from(e, { connection: this.name, driver: this.tech, op: 'remove' })
           : e;
       }
     });
@@ -348,7 +353,11 @@ export class LegacyFtp extends LegacyBase<Client, LegacyFtpOptions> implements L
           }
           throw entry === undefined
             ? e
-            : LegacyConflictError.from(e, { connection: this.name, op: 'mkdir' });
+            : LegacyConflictError.from(e, {
+                connection: this.name,
+                driver: this.tech,
+                op: 'mkdir',
+              });
         }
       }
     });
@@ -371,7 +380,11 @@ export class LegacyFtp extends LegacyBase<Client, LegacyFtpOptions> implements L
         if ((await this._stat(client, rel)) === undefined) {
           return;
         }
-        throw LegacyConflictError.from(e, { connection: this.name, op: 'rmdir' });
+        throw LegacyConflictError.from(e, {
+          connection: this.name,
+          driver: this.tech,
+          op: 'rmdir',
+        });
       }
     });
   }
@@ -451,7 +464,11 @@ export class LegacyFtp extends LegacyBase<Client, LegacyFtpOptions> implements L
     } catch (e) {
       // A server that leaves the connect or the login without an answer cannot be reached.
       if (e instanceof Error && e.message.startsWith(TIMEOUT)) {
-        throw LegacyUnavailableError.from(e, { connection: this.name, op: 'connect' });
+        throw LegacyUnavailableError.from(e, {
+          connection: this.name,
+          driver: this.tech,
+          op: 'connect',
+        });
       }
       throw e;
     }
@@ -526,7 +543,9 @@ export class LegacyFtp extends LegacyBase<Client, LegacyFtpOptions> implements L
     const timeout = new Promise<never>((_, reject) => {
       timer = setTimeout(() => {
         client.close();
-        reject(new LegacyUnavailableError({ connection: this.name, op: 'connect' }));
+        reject(
+          new LegacyUnavailableError({ connection: this.name, driver: this.tech, op: 'connect' }),
+        );
       }, ms);
     });
     try {
@@ -562,7 +581,7 @@ export class LegacyFtp extends LegacyBase<Client, LegacyFtpOptions> implements L
    */
   private async _ready(client: Client, op: string): Promise<void> {
     if (!this.isConnected) {
-      throw new LegacyUnavailableError({ connection: this.name, op });
+      throw new LegacyUnavailableError({ connection: this.name, driver: this.tech, op });
     }
     if (client.closed) {
       await this._login(client);
@@ -719,7 +738,7 @@ export class LegacyFtp extends LegacyBase<Client, LegacyFtpOptions> implements L
   private _relative(path: string, op: string, canBeRoot: boolean): string {
     const parts = path.split('/').filter((i) => i !== '' && i !== '.');
     if (path.startsWith('/') || parts.includes('..') || (!canBeRoot && parts.length === 0)) {
-      throw new LegacyRequestError({ connection: this.name, op, path });
+      throw new LegacyRequestError({ connection: this.name, driver: this.tech, op, path });
     }
     return parts.join('/');
   }

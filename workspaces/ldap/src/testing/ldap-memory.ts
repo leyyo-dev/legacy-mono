@@ -144,7 +144,7 @@ export class LegacyLdapMemory extends LegacyLdap {
     return this.run('add', () => {
       const key = this._key(dn);
       if (this._entries.has(key)) {
-        throw new LegacyConflictError({ connection: this.name, op: 'add' });
+        throw new LegacyConflictError({ connection: this.name, driver: this.tech, op: 'add' });
       }
       const values = new Map<string, string[]>();
       for (const [name, value] of Object.entries(attributes)) {
@@ -175,7 +175,7 @@ export class LegacyLdapMemory extends LegacyLdap {
       const key = this._key(dn);
       this._entryAt(dn, 'delete');
       if ([...this._entries.keys()].some((k) => k.endsWith(`,${key}`))) {
-        throw new LegacyConflictError({ connection: this.name, op: 'delete' });
+        throw new LegacyConflictError({ connection: this.name, driver: this.tech, op: 'delete' });
       }
       this._entries.delete(key);
       return Promise.resolve();
@@ -187,7 +187,7 @@ export class LegacyLdapMemory extends LegacyLdap {
     return this.run('compare', () => {
       const values = this._valuesOf(this._entryAt(dn, 'compare'), attribute);
       if (values === undefined) {
-        throw new LegacyNotFoundError({ connection: this.name, op: 'compare' });
+        throw new LegacyNotFoundError({ connection: this.name, driver: this.tech, op: 'compare' });
       }
       return Promise.resolve(values.some((v) => v.toLowerCase() === value.toLowerCase()));
     });
@@ -217,7 +217,7 @@ export class LegacyLdapMemory extends LegacyLdap {
     const parsed = typeof filter === 'string' ? FilterParser.parseString(filter) : filter;
     const baseKey = this._key(base);
     if (baseKey !== '' && !this._entries.has(baseKey)) {
-      throw new LegacyNotFoundError({ connection: this.name, op: 'search' });
+      throw new LegacyNotFoundError({ connection: this.name, driver: this.tech, op: 'search' });
     }
     const scope = options.scope ?? 'sub';
     const found: LegacyLdapEntry[] = [];
@@ -263,6 +263,7 @@ export class LegacyLdapMemory extends LegacyLdap {
       'The LDAP directory in memory has no such filter',
       {
         connection: this.name,
+        driver: this.tech,
         filter: filter.toString(),
         hint: 'The memory directory evaluates equality, presence, substring, >=, <=, &, | and !; approximate and extensible matches depend on the server.',
         fix: 'Write the filter of the test with the supported forms, or run the test against an LDAP server (LEGACY_LDAP_URL).',
@@ -294,13 +295,13 @@ export class LegacyLdapMemory extends LegacyLdap {
     }
     if (change.operation === 'add') {
       if (values.some((v) => current?.includes(v) === true)) {
-        throw new LegacyConflictError({ connection: this.name, op: 'modify' });
+        throw new LegacyConflictError({ connection: this.name, driver: this.tech, op: 'modify' });
       }
       attributes.set(name, [...(current ?? []), ...values]);
       return;
     }
     if (current === undefined || values.some((v) => !current.includes(v))) {
-      throw new LegacyNotFoundError({ connection: this.name, op: 'modify' });
+      throw new LegacyNotFoundError({ connection: this.name, driver: this.tech, op: 'modify' });
     }
     const left = values.length === 0 ? [] : current.filter((v) => !values.includes(v));
     if (left.length === 0) {
@@ -347,7 +348,7 @@ export class LegacyLdapMemory extends LegacyLdap {
   private _entryAt(dn: string, op: string): MemoryEntry {
     const entry = this._entries.get(this._key(dn));
     if (entry === undefined) {
-      throw new LegacyNotFoundError({ connection: this.name, op });
+      throw new LegacyNotFoundError({ connection: this.name, driver: this.tech, op });
     }
     return entry;
   }
@@ -385,6 +386,7 @@ export class LegacyLdapMemory extends LegacyLdap {
         'An LDAP search needs a base: the base option or the baseDn of the connection',
         {
           connection: this.name,
+          driver: this.tech,
           hint: 'A search starts at a node of the directory; without one the driver would not know where.',
           fix: "Pass { base: 'ou=people,dc=example,dc=com' } to the search, or set baseDn (LEGACY_LDAP_BASE_DN) of the connection.",
         },

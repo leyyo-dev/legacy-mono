@@ -244,6 +244,7 @@ export class LegacySftp extends LegacySsh<LegacySftpOptions> implements LegacyFi
         sftp.createReadStream(file.remote, { handle, autoClose: true }),
         {
           connection: this.name,
+          driver: this.tech,
           op: 'read-stream',
           idleTimeoutMs: this.resolved().downloadIdleTimeoutMs,
         },
@@ -266,7 +267,7 @@ export class LegacySftp extends LegacySsh<LegacySftpOptions> implements LegacyFi
     const canOverwrite = options.canOverwrite ?? true;
     await this._files('write', async (sftp, signal) => {
       if (!canOverwrite && (await this._lstat(sftp, file.remote)) !== undefined) {
-        throw new LegacyConflictError({ connection: this.name, op: 'write' });
+        throw new LegacyConflictError({ connection: this.name, driver: this.tech, op: 'write' });
       }
       const folder = posix.dirname(file.remote);
       const temp = posix.join(
@@ -355,7 +356,7 @@ export class LegacySftp extends LegacySsh<LegacySftpOptions> implements LegacyFi
             }
           }
         } else if (!found.isDirectory()) {
-          throw new LegacyConflictError({ connection: this.name, op: 'mkdir' });
+          throw new LegacyConflictError({ connection: this.name, driver: this.tech, op: 'mkdir' });
         }
       }
     });
@@ -380,7 +381,11 @@ export class LegacySftp extends LegacySsh<LegacySftpOptions> implements LegacyFi
         );
       } catch (e) {
         if (this._isFailure(e) && (await this._lstat(sftp, file.remote)) !== undefined) {
-          throw LegacyConflictError.from(e, { connection: this.name, op: 'rmdir' });
+          throw LegacyConflictError.from(e, {
+            connection: this.name,
+            driver: this.tech,
+            op: 'rmdir',
+          });
         }
         throw e;
       }
@@ -411,6 +416,7 @@ export class LegacySftp extends LegacySsh<LegacySftpOptions> implements LegacyFi
             'The root of an SFTP connection is an existing folder on the server',
             {
               connection: this.name,
+              driver: this.tech,
               root,
               hint: 'Every path of the connection is relative to its root; the driver never creates the root itself.',
               fix: 'Create the folder on the server, or set root (LEGACY_SFTP_ROOT) to an existing folder.',
@@ -549,7 +555,7 @@ export class LegacySftp extends LegacySsh<LegacySftpOptions> implements LegacyFi
     let onAbort: (() => void) | undefined;
     const stopped = new Promise<never>((_resolve, reject) => {
       onClose = (e?: unknown): void => {
-        const params = { connection: this.name, op };
+        const params = { connection: this.name, driver: this.tech, op };
         reject(
           e === undefined
             ? new LegacyUnavailableError(params)
@@ -559,7 +565,9 @@ export class LegacySftp extends LegacySsh<LegacySftpOptions> implements LegacyFi
       onAbort = (): void => {
         const reason: unknown = signal?.reason;
         reject(
-          reason instanceof Error ? reason : new LegacyTimeoutError({ connection: this.name, op }),
+          reason instanceof Error
+            ? reason
+            : new LegacyTimeoutError({ connection: this.name, driver: this.tech, op }),
         );
       };
       const waiters = this._closeWaiters.get(sftp);
@@ -710,7 +718,7 @@ export class LegacySftp extends LegacySsh<LegacySftpOptions> implements LegacyFi
       });
     } catch (e) {
       if (this._isFailure(e) && (await this._lstat(sftp, to)) !== undefined) {
-        throw LegacyConflictError.from(e, { connection: this.name, op });
+        throw LegacyConflictError.from(e, { connection: this.name, driver: this.tech, op });
       }
       throw e;
     }
@@ -787,7 +795,7 @@ export class LegacySftp extends LegacySsh<LegacySftpOptions> implements LegacyFi
   private _path(path: string, op: LegacyOperation, canBeRoot = false): FilePath {
     const parts = path.split('/').filter((i) => i !== '' && i !== '.');
     if (path.startsWith('/') || parts.includes('..') || (!canBeRoot && parts.length === 0)) {
-      throw new LegacyRequestError({ connection: this.name, op, path });
+      throw new LegacyRequestError({ connection: this.name, driver: this.tech, op, path });
     }
     const relative = parts.join('/');
     return { relative, remote: this._remote(relative) };

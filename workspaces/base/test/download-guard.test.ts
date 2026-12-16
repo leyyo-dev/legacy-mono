@@ -10,6 +10,7 @@ describe('download guard', () => {
     let releases = 0;
     const out = legacyDownloadGuard.wrap(Readable.from([Buffer.from('a'), Buffer.from('b')]), {
       connection: 'guard',
+      driver: 'fake',
       op: 'download',
       release: () => {
         releases++;
@@ -22,8 +23,16 @@ describe('download guard', () => {
 
   test('[legacy-t27] a failure before anyone reads never ends the process; the reader gets it', async () => {
     const content = new PassThrough();
-    const out = legacyDownloadGuard.wrap(content, { connection: 'guard', op: 'read-stream' });
-    const failure = new LegacySystemError({ connection: 'guard', op: 'read-stream' });
+    const out = legacyDownloadGuard.wrap(content, {
+      connection: 'guard',
+      driver: 'fake',
+      op: 'read-stream',
+    });
+    const failure = new LegacySystemError({
+      connection: 'guard',
+      driver: 'fake',
+      op: 'read-stream',
+    });
     content.destroy(failure);
     // Nobody listens yet: the process surviving this is the assertion.
     await testTool.settle(20);
@@ -37,6 +46,7 @@ describe('download guard', () => {
     content.write('waiting');
     const out = legacyDownloadGuard.wrap(content, {
       connection: 'guard',
+      driver: 'fake',
       op: 'read-stream',
       idleTimeoutMs: 50,
       release: () => {
@@ -49,13 +59,19 @@ describe('download guard', () => {
     assert.equal(releases, 1);
     const error = await testTool.rejectionOf(text(out));
     assert.ok(error instanceof LegacyTimeoutError);
-    testMatch.like(error.params, { connection: 'guard', op: 'read-stream', idleTimeoutMs: 50 });
+    testMatch.like(error.params, {
+      connection: 'guard',
+      driver: 'fake',
+      op: 'read-stream',
+      idleTimeoutMs: 50,
+    });
   });
 
   test('[legacy-t29] a reader that keeps taking data is never cut; 0 turns the limit off', async () => {
     const content = new PassThrough();
     const out = legacyDownloadGuard.wrap(content, {
       connection: 'guard',
+      driver: 'fake',
       op: 'download',
       idleTimeoutMs: 80,
     });
@@ -70,6 +86,7 @@ describe('download guard', () => {
     const off = new PassThrough();
     const unlimited = legacyDownloadGuard.wrap(off, {
       connection: 'guard',
+      driver: 'fake',
       op: 'download',
       idleTimeoutMs: 0,
     });

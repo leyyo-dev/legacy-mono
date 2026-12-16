@@ -257,6 +257,7 @@ export class LegacySoap extends LegacyBase<Client, LegacySoapOptions, LegacySoap
     const status = this._statusOf(e);
     return cls.from(e, {
       connection: this.name,
+      driver: this.tech,
       op,
       ...(fault === undefined ? {} : { faultCode: fault.code }),
       ...(fault?.subcode === undefined ? {} : { faultSubcode: fault.subcode }),
@@ -284,6 +285,7 @@ export class LegacySoap extends LegacyBase<Client, LegacySoapOptions, LegacySoap
         'SOAP security basic and ws-security need a user',
         {
           connection: this.name,
+          driver: this.tech,
           security,
           hint: 'Basic authentication and the WS-Security UsernameToken both send a user and a password.',
           fix: "Set user and password (LEGACY_SOAP_USER, LEGACY_SOAP_PASSWORD), or security: 'none'.",
@@ -322,7 +324,7 @@ export class LegacySoap extends LegacyBase<Client, LegacySoapOptions, LegacySoap
       maxResponseBytes: maxResponseBytes ?? MAX_RESPONSE_BYTES,
       downloadError: (status) => {
         const cls = STATUSES[status] ?? LegacySystemError;
-        return new cls({ connection: this.name, op: 'connect', status });
+        return new cls({ connection: this.name, driver: this.tech, op: 'connect', status });
       },
     });
     try {
@@ -398,7 +400,7 @@ export class LegacySoap extends LegacyBase<Client, LegacySoapOptions, LegacySoap
     const status = await this._transport.probe(url, this.resolved().connectTimeoutMs);
     const cls = STATUSES[status];
     if (cls !== undefined) {
-      throw new cls({ connection: this.name, op: 'ping', status });
+      throw new cls({ connection: this.name, driver: this.tech, op: 'ping', status });
     }
   }
 
@@ -446,6 +448,7 @@ export class LegacySoap extends LegacyBase<Client, LegacySoapOptions, LegacySoap
         'The WSDL has no such operation',
         {
           connection: this.name,
+          driver: this.tech,
           operation,
           hint: 'An operation is called by its name in the WSDL of the connection.',
           fix: 'Call one of connection.operations() by its operation name, or check the WSDL the connection reads.',

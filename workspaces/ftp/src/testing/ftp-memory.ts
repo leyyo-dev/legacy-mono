@@ -59,7 +59,7 @@ export class LegacyFtpMemory extends LegacyFtp {
     hooks: HookSet<LegacyHook> | undefined,
   ) {
     super(name, settings, library, hooks);
-    this.files = new LegacyFilesMemory(this.name);
+    this.files = new LegacyFilesMemory(this.name, this.tech);
   }
 
   /** The entries of a folder (`''` for the root), in name order. */

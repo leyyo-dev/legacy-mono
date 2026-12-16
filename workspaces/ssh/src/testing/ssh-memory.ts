@@ -111,7 +111,12 @@ export class LegacySshMemory extends LegacySsh {
     return this.run('exec', async () => {
       for (const name of Object.keys(options.env ?? {})) {
         if (!ENV_NAME.test(name)) {
-          throw new LegacyRequestError({ connection: this.name, op: 'exec', name });
+          throw new LegacyRequestError({
+            connection: this.name,
+            driver: this.tech,
+            op: 'exec',
+            name,
+          });
         }
       }
       const asked: LegacySshMemoryCommand = {
@@ -130,6 +135,7 @@ export class LegacySshMemory extends LegacySsh {
           'The SSH server in memory has no answer for this command',
           {
             connection: this.name,
+            driver: this.tech,
             command,
             hint: 'An SSH server in memory runs no shell; it answers only the commands the test gave an answer for.',
             fix: "Give the command an answer before the code runs it: memory.answer('ls -1', { stdout: 'a\\n' }), or a regular expression.",
@@ -145,7 +151,12 @@ export class LegacySshMemory extends LegacySsh {
       };
       const maxOutputBytes = options.maxOutputBytes ?? MAX_OUTPUT_BYTES;
       if (Buffer.byteLength(result.stdout) + Buffer.byteLength(result.stderr) > maxOutputBytes) {
-        throw new LegacyQuotaError({ connection: this.name, op: 'exec', maxOutputBytes });
+        throw new LegacyQuotaError({
+          connection: this.name,
+          driver: this.tech,
+          op: 'exec',
+          maxOutputBytes,
+        });
       }
       return result;
     });
