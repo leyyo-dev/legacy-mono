@@ -71,8 +71,9 @@ export class LegacyHost {
   @OnShutdown()
   async close(): Promise<void> {
     connections.stop('legacy');
+    // A close builds nothing: a setup left without .attach() was never started.
     await Promise.all(
-      legacies.list().map(async (d) => {
+      legacies.$leyyo.attached().map(async (d) => {
         try {
           await d.close();
         } catch (e) {
