@@ -23,6 +23,7 @@ import {
   startFakeSshServer,
   type FakeSshServer,
 } from '../../ssh/test/server.ts';
+import { vitestKit } from '@leyyo/test/vitest';
 
 // The server suite runs when LEGACY_SFTP_HOST is set (the ly-openssh container: localhost, port
 // 32222, user leyyo, root leyyo-sftp), with _PORT, _USER, _PASSWORD and _ROOT; skipped otherwise.
@@ -176,6 +177,11 @@ function filesSuite(id: number, attach: (name: string) => LegacySftp, root: stri
 }
 
 describe.skipIf(host === undefined)('SFTP server', () => {
+  vitestKit.useRealRun({
+    package: '@leyyo/legacy-sftp',
+    target: 'OpenSSH server (lscr.io/linuxserver/openssh-server:latest)',
+    kind: 'container',
+  });
   const root = env['root'] ?? 'leyyo-sftp';
   const options: LegacySftpOptions = {
     host: host ?? 'localhost',

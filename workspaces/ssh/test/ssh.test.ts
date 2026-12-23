@@ -24,6 +24,7 @@ import {
 } from '@leyyo/legacy';
 import { LEGACY_SSH_CONFIG, LegacySsh, shellQuote, type LegacySshOptions } from '@leyyo/legacy-ssh';
 import { FAKE_PASSWORD, FAKE_USER, startFakeSshServer, type FakeSshServer } from './server.ts';
+import { vitestKit } from '@leyyo/test/vitest';
 
 // The server suite runs when LEGACY_SSH_HOST is set (the ly-openssh container: localhost, port
 // 32222, user leyyo), with _PORT, _USER and _PASSWORD; skipped otherwise. The fake server of
@@ -106,6 +107,11 @@ function execSuite(id: number, attach: (name: string) => LegacySsh): void {
 }
 
 describe.skipIf(host === undefined)('SSH server', () => {
+  vitestKit.useRealRun({
+    package: '@leyyo/legacy-ssh',
+    target: 'OpenSSH server (lscr.io/linuxserver/openssh-server:latest)',
+    kind: 'container',
+  });
   const options: LegacySshOptions = {
     host: host ?? 'localhost',
     port: Number(env['port'] ?? '22'),

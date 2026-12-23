@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.25 (2026-12-23)
+
+tests: suites against real servers record their run with vitestKit.useRealRun (site-33)
+
 ## 2.0.24 (2026-12-23)
 
 legacy-ssh: a timed-out exec is killed on the server with the signal request before its channel closes (legacy-4)

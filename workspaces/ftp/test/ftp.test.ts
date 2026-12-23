@@ -28,6 +28,7 @@ import {
 import { LEGACY_FTP_CONFIG, LegacyFtp, type LegacyFtpOptions } from '@leyyo/legacy-ftp';
 import { basicFtp } from '@leyyo/legacy-ftp/sdk';
 import { LegacyFtpMemory } from '@leyyo/legacy-ftp/testing';
+import { vitestKit } from '@leyyo/test/vitest';
 
 // The server tests run when LEGACY_FTP_HOST is set (ly-ftp: 127.0.0.1, port 32121, leyyo), with
 // _PORT, _USER, _PASSWORD, _SECURITY and _ROOT as the server needs; skipped otherwise. They work
@@ -55,6 +56,11 @@ afterEach(() => {
 });
 
 describe.skipIf(host === undefined)('FTP server', () => {
+  vitestKit.useRealRun({
+    package: '@leyyo/legacy-ftp',
+    target: 'vsftpd (delfer/alpine-ftp-server)',
+    kind: 'container',
+  });
   let ftp: LegacyFtp;
 
   beforeAll(async () => {

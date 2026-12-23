@@ -17,6 +17,7 @@ import {
 } from '@leyyo/legacy';
 import { LEGACY_IMAP_CONFIG, LegacyImap, type LegacyImapOptions } from '@leyyo/legacy-imap';
 import { imapflow } from '@leyyo/legacy-imap/sdk';
+import { vitestKit } from '@leyyo/test/vitest';
 
 // The server tests run when LEGACY_IMAP_HOST is set (ly-greenmail: 127.0.0.1, port 33993 with
 // _SECURE=true, or 33143 with _SECURE=false), with _PORT, _SECURE, _USER and _PASSWORD of the leyyo
@@ -364,6 +365,11 @@ describe('IMAP without a server', () => {
 });
 
 describe.skipIf(host === undefined)('IMAP server', () => {
+  vitestKit.useRealRun({
+    package: '@leyyo/legacy-imap',
+    target: 'GreenMail 2.1.15, IMAP (greenmail/standalone:2.1.15)',
+    kind: 'container',
+  });
   const box = `leyyo-${String(process.pid)}`;
   const archive = `${box}-archive`;
   let db: LegacyImap;

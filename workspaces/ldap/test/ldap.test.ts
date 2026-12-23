@@ -22,6 +22,7 @@ import {
 } from '@leyyo/legacy';
 import { LEGACY_LDAP_CONFIG, LegacyLdap, type LegacyLdapOptions } from '@leyyo/legacy-ldap';
 import { ldapts } from '@leyyo/legacy-ldap/sdk';
+import { vitestKit } from '@leyyo/test/vitest';
 
 // The server tests run when LEGACY_LDAP_URL is set (ly-ldap, lldap: ldap://127.0.0.1:33890), with
 // _BIND_DN, _PASSWORD and _BASE_DN of the leyyo catalog's "Env" block; skipped otherwise. They need
@@ -258,6 +259,11 @@ describe('LDAP without a server', () => {
 });
 
 describe.skipIf(url === undefined)('LDAP server', () => {
+  vitestKit.useRealRun({
+    package: '@leyyo/legacy-ldap',
+    target: 'lldap (lldap/lldap:stable)',
+    kind: 'container',
+  });
   const open = async (name: string): Promise<LegacyLdap> => {
     const db = LegacyLdap.create(name).configure(server).attach();
     await db.connect();

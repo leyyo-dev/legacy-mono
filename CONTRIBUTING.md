@@ -88,6 +88,10 @@ package's `src/namespace.ts` (`FQN.of('X')`, prefix `leyyo.legacy`), made with `
   | `LEGACY_LDAP_URL`, `_BIND_DN`, `_PASSWORD`, `_BASE_DN`                | `ly-ldap` (lldap) |
   | `LEGACY_IMAP_HOST`, `_PORT`, `_SECURE`, `_USER`, `_PASSWORD`          | `ly-greenmail`    |
   | none: SOAP runs only on its in-process server                         | none              |
+- A suite gated on a server's keys names what it runs against with `vitestKit.useRealRun(...)` of
+  `@leyyo/test`. A full run with the server keys and `LEYYO_REAL_RUNS=1`
+  (`LEYYO_REAL_RUNS=1 npm test`) records it in `docs/real-runs.json`; never record with a filter
+  (`-t`, one file), and never write a line by hand.
 
 ## Before committing
 
