@@ -37,6 +37,9 @@ class BankImportService {
   `legacy_operations_total` and `legacy_operation_duration_seconds`, hooks on open and close,
   config from the environment.
 - A dropped connection is made again by the next operation.
+- A connection attached later than the start of `LegacyHost` (inside a bootstrap or a ready hook of
+  the application, or while it runs) joins the same way, nothing to declare: its config is checked,
+  its first operation opens it, an eager one opens at once, and it closes at shutdown (2026-12-23).
 - One team convention for six protocols.
 
 **Why it is shaped this way.** The base has no operations beyond `connect`, `close` and `ping`:

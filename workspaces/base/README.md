@@ -140,6 +140,14 @@ only from the driver's `/sdk` entry (`import { ssh2 } from '@leyyo/legacy-ssh/sd
 
 - The host still reads and checks the config of every connection at bootstrap: a missing or wrong
   key stops the start, opened or not.
+- A connection may be attached later than that: inside a bootstrap or a ready hook of the
+  application (a driver chosen by the config, loaded with `await import(...)`), or while the
+  application runs. `LegacyHost` takes it in as it is attached, nothing to declare: its first
+  operation opens it, it has its health check and closes at shutdown. During the start its config is
+  checked and an eager one opened before the application runs, so a wrong key or an unreachable
+  server still stops the start (the `ready` or `verify` hook `LegacyHost.connectLate`); while the
+  application runs such a failure is logged as an error and the operation fails (legacy-t245 …
+  legacy-t247). `@OnBootstrap({ before: [LegacyHost] })` is not needed for it (it works too).
 - Concurrent first operations share one open. One whose open fails fails with the mapped error
   (`op: 'connect'`), and the next operation tries again; an optional connection is marked down
   and tried again in the background.
