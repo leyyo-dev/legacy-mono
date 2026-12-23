@@ -5,6 +5,7 @@ import { strict as assert } from 'node:assert';
 import {
   config,
   DeveloperError,
+  developerWarnings,
   envSource,
   Logger,
   sourceHookTool,
@@ -153,6 +154,86 @@ describe('fake SSH server', () => {
     } finally {
       await ssh.close();
     }
+  });
+
+  describe('a timed-out command (legacy-4)', () => {
+    /** ssh2's private protocol of a client, as `LegacySsh` reaches it. */
+    const protocolOf = (ssh: LegacySsh): { signal?: unknown } =>
+      (ssh.native as unknown as { _protocol: { signal?: unknown } })._protocol;
+
+    test('[legacy-t239] a timeout sends KILL to the command, though its stdin ended', async () => {
+      const ssh = LegacySsh.create('killed').configure(optionsOf()).attach();
+      try {
+        await ssh.connect();
+        const before = server.signals.length;
+        const error = await testTool.rejectionOf(ssh.exec('sleep 5', { timeoutMs: 200 }));
+        assert.ok(error instanceof LegacyTimeoutError);
+        await vi.waitFor(() => {
+          assert.deepEqual(server.signals.slice(before), ['KILL']);
+        });
+        assert.equal((await ssh.exec('echo ok')).stdout, 'ok\n');
+      } finally {
+        await ssh.close();
+      }
+    });
+
+    test('[legacy-t240] a command that ends in time gets no signal', async () => {
+      const ssh = LegacySsh.create('ended').configure(optionsOf()).attach();
+      try {
+        await ssh.connect();
+        const before = server.signals.length;
+        assert.equal((await ssh.exec('echo ok', { timeoutMs: 5000 })).stdout, 'ok\n');
+        assert.equal((await ssh.exec('echo ok')).stdout, 'ok\n');
+        assert.equal(server.signals.length, before);
+      } finally {
+        await ssh.close();
+      }
+    });
+
+    test('[legacy-t241] an ssh2 without the private signal only closes the channel and warns the developer once', async () => {
+      developerWarnings.$testReset();
+      const spy = vi.spyOn(developerWarnings, 'emit');
+      const ssh = LegacySsh.create('unsignalled').configure(optionsOf()).attach();
+      try {
+        await ssh.connect();
+        protocolOf(ssh).signal = undefined;
+        const before = server.signals.length;
+        for (const attempt of [1, 2]) {
+          const error = await testTool.rejectionOf(ssh.exec('sleep 5', { timeoutMs: 200 }));
+          assert.ok(error instanceof LegacyTimeoutError, String(attempt));
+        }
+        assert.equal((await ssh.exec('echo ok')).stdout, 'ok\n');
+        assert.equal(server.signals.length, before);
+        // Asked twice, logged once: the same key and message are never logged again.
+        assert.deepEqual(
+          spy.mock.calls.map((c) => c[0].key),
+          Array.from({ length: 2 }, () => 'leyyo.legacy.ssh.signal.missing'),
+        );
+        assert.deepEqual(
+          spy.mock.results.map((r) => r.value as unknown),
+          [true, false],
+        );
+      } finally {
+        spy.mockRestore();
+        developerWarnings.$testReset();
+        await ssh.close();
+      }
+    });
+
+    test('[legacy-t242] a signal that ssh2 refuses to send never breaks the timeout', async () => {
+      const ssh = LegacySsh.create('refused').configure(optionsOf()).attach();
+      try {
+        await ssh.connect();
+        protocolOf(ssh).signal = (): never => {
+          throw new Error('Not connected');
+        };
+        const error = await testTool.rejectionOf(ssh.exec('sleep 5', { timeoutMs: 200 }));
+        assert.ok(error instanceof LegacyTimeoutError);
+        testMatch.like(error.params, { op: 'exec' });
+      } finally {
+        await ssh.close();
+      }
+    });
   });
 
   describe('connection', () => {

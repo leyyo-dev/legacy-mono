@@ -19,6 +19,12 @@ import {
 
 const { STATUS_CODE } = utils.sftp;
 
+/**
+ * A `signal` request of a client in ssh2's protocol trace (a prefix per connection comes first);
+ * the group is the signal's name.
+ */
+const SIGNAL_REQUEST = / Inbound: CHANNEL_REQUEST \(r:\d+, signal: (\w+)\)$/;
+
 /** The user and the password the server takes. */
 export const FAKE_USER = 'leyyo';
 export const FAKE_PASSWORD = 'secret';
@@ -36,6 +42,8 @@ export interface FakeSshServer {
   readonly logins: number;
   /** How many client connections are open now. */
   readonly connections: number;
+  /** The names of the signals its clients asked for their commands (`KILL`), oldest first. */
+  readonly signals: readonly string[];
   /** Closes every connection of its clients, as a dropped network would. */
   drop(): void;
   /**
@@ -59,7 +67,17 @@ export async function startFakeSshServer(): Promise<FakeSshServer> {
   const clients = new Set<Connection>();
   const frozen = new Set<Socket>();
   let logins = 0;
-  const server = new Server({ hostKeys: [hostKey.private] }, (client) => {
+  const signals: string[] = [];
+  // ssh2's server hands a `signal` request to no listener once the command runs (its channel is
+  // no session any more), so the requests are read from its protocol trace. The command is not
+  // signalled here; a closed channel kills it below.
+  const debug = (message: string): void => {
+    const signal = SIGNAL_REQUEST.exec(message)?.[1];
+    if (signal !== undefined) {
+      signals.push(signal);
+    }
+  };
+  const server = new Server({ hostKeys: [hostKey.private], debug }, (client) => {
     clients.add(client);
     client.on('close', () => clients.delete(client));
     client.on('error', () => undefined);
@@ -109,6 +127,9 @@ export async function startFakeSshServer(): Promise<FakeSshServer> {
     },
     get connections() {
       return clients.size;
+    },
+    get signals() {
+      return signals;
     },
     drop() {
       for (const client of clients) {

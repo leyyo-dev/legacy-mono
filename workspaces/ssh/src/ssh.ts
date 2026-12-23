@@ -1,6 +1,12 @@
 import { createHash } from 'node:crypto';
 import { Readable } from 'node:stream';
-import { DeveloperError, logger, transportPolicy, type HookSet } from '@leyyo/core';
+import {
+  DeveloperError,
+  developerWarnings,
+  logger,
+  transportPolicy,
+  type HookSet,
+} from '@leyyo/core';
 import {
   LegacyAuthenticationError,
   LegacyBase,
@@ -87,6 +93,19 @@ const KEEPALIVE_INTERVAL_MS = 15 * 1000;
 
 /** How many unanswered keepalives drop the connection when the options give none. */
 const KEEPALIVE_COUNT_MAX = 3;
+
+/**
+ * What `_kill` reads of a channel of ssh2 beyond its typings. ssh2's own `Channel.signal` sends
+ * nothing once the command's stdin ended, and every exec ends it; the protocol's `signal` under
+ * it (`channel._client._protocol.signal(remoteChannelId, name)`, ssh2 1.17) has no such check.
+ * Every member is optional: a later ssh2 may not have it.
+ */
+interface SignalChannel {
+  readonly outgoing?: { readonly id?: unknown; readonly state?: unknown };
+  readonly _client?: {
+    readonly _protocol?: { signal?: (channel: number, name: string) => void };
+  };
+}
 
 /**
  * How long `close` waits for the server to close the connection after saying goodbye: 5 seconds.
@@ -574,7 +593,48 @@ export class LegacySsh<O extends LegacySshOptions = LegacySshOptions> extends Le
         this._write(opened, stdin);
       });
     });
-    return this.limit(op, work, options.timeoutMs, () => channel?.close());
+    return this.limit(op, work, options.timeoutMs, () => {
+      if (channel !== undefined) {
+        this._kill(channel);
+        channel.close();
+      }
+    });
+  }
+
+  /**
+   * Asks the server to kill the command of a channel (the `signal` request, `KILL`), before the
+   * channel is closed: without it a command without a terminal runs on. A channel that is
+   * closing or closed gets nothing; an ssh2 without the private call warns the developer once and the
+   * channel is only closed, as before.
+   */
+  private _kill(channel: ClientChannel): void {
+    const { outgoing, _client: client } = channel as unknown as SignalChannel;
+    // `eof` is a channel whose stdin ended, as every exec's does; a closing or closed one is over.
+    if (outgoing?.state !== 'open' && outgoing?.state !== 'eof') {
+      return;
+    }
+    const protocol = client?._protocol;
+    const id = outgoing.id;
+    if (typeof protocol?.signal !== 'function' || typeof id !== 'number') {
+      developerWarnings.warn(
+        'leyyo.legacy.ssh.signal.missing',
+        'The installed ssh2 has no way to signal a command; a timed-out command is not killed',
+        {
+          hint: 'LegacySsh kills a timed-out command through channel._client._protocol.signal of ssh2, a private member this version of ssh2 no longer has; the channel is closed, and the command may run on at the server.',
+          fix: 'Use a version of ssh2 that @leyyo/legacy-ssh supports, or upgrade @leyyo/legacy-ssh.',
+        },
+      );
+      return;
+    }
+    try {
+      protocol.signal(id, 'KILL');
+    } catch (e) {
+      // A connection that went away in the same moment; the close that follows is enough.
+      log.debug('The KILL signal of a timed-out SSH command was not sent', e, {
+        connection: this.name,
+        driver: this.tech,
+      });
+    }
   }
 
   /** Gives the command its standard input, then closes it; `_exec` listens to a stream's errors. */

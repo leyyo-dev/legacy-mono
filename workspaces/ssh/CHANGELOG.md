@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.24 (2026-12-23)
+
+legacy-ssh: a timed-out exec is killed on the server with the signal request before its channel closes (legacy-4)
+
 ## 2.0.23 (2026-12-16)
 
 Errors about a connection carry connection, driver and op (dsr.10.4)
