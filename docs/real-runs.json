@@ -1,0 +1,44 @@
+{
+  "runs": [
+    {
+      "package": "@leyyo/legacy-ssh",
+      "target": "OpenSSH server (lscr.io/linuxserver/openssh-server:latest)",
+      "kind": "container",
+      "date": "2026-12-23",
+      "result": "pass",
+      "tests": 8
+    },
+    {
+      "package": "@leyyo/legacy-sftp",
+      "target": "OpenSSH server (lscr.io/linuxserver/openssh-server:latest)",
+      "kind": "container",
+      "date": "2026-12-23",
+      "result": "pass",
+      "tests": 11
+    },
+    {
+      "package": "@leyyo/legacy-imap",
+      "target": "GreenMail 2.1.15, IMAP (greenmail/standalone:2.1.15)",
+      "kind": "container",
+      "date": "2026-12-23",
+      "result": "pass",
+      "tests": 8
+    },
+    {
+      "package": "@leyyo/legacy-ldap",
+      "target": "lldap (lldap/lldap:stable)",
+      "kind": "container",
+      "date": "2026-12-23",
+      "result": "pass",
+      "tests": 6
+    },
+    {
+      "package": "@leyyo/legacy-ftp",
+      "target": "vsftpd (delfer/alpine-ftp-server)",
+      "kind": "container",
+      "date": "2026-12-23",
+      "result": "pass",
+      "tests": 15
+    }
+  ]
+}
