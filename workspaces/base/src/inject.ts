@@ -9,7 +9,7 @@ interface InjectLegacyOptions {
 }
 
 const injectLegacyDef = builtin('leyyo.legacy.InjectLegacy', () =>
-  registry.define<InjectLegacyOptions>({
+  registry.define<InjectLegacyOptions, 'accessor'>({
     fqn: 'leyyo.legacy.InjectLegacy',
     targets: ['accessor'],
     category: 'di',

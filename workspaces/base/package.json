@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/legacy",
-  "version": "2.0.35",
+  "version": "2.0.36",
   "description": "The base of the Leyyo legacy connections (SFTP, SSH, FTP, LDAP, SOAP, IMAP): lifecycle, pool, setup, errors and the shared file types",
   "keywords": [
     "leyyo",
@@ -60,9 +60,9 @@
     "x:type": "tsc --noEmit"
   },
   "peerDependencies": {
-    "@leyyo/core": "^2.0.285"
+    "@leyyo/core": "^2.0.290"
   },
   "devDependencies": {
-    "@leyyo/core": "^2.0.285"
+    "@leyyo/core": "^2.0.290"
   }
 }
