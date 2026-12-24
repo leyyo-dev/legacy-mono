@@ -189,20 +189,26 @@ soon as it is ready, so no session stays open.
 | `LEGACY_SSH_TIMEOUT_MS`            | integer \| undefined | (optional) |        |         |
 | `LEGACY_SSH_KEEPALIVE_INTERVAL_MS` | integer \| undefined | (optional) |        |         |
 | `LEGACY_SSH_KEEPALIVE_COUNT_MAX`   | integer \| undefined | (optional) |        |         |
+| `LEGACY_SSH_EAGER`                 | boolean \| undefined | (optional) |        |         |
 
 Read only when an instance is configured with the config of the driver (on demand); an instance
 named other than `main` reads the same keys with its name after the prefix (`LEGACY_SSH_BATCH_HOST`). ssh2 reads
 no environment variable, so there are no aliases.
 
-## Errors of the package
+## Errors
 
-The package defines no error classes; it uses those of `@leyyo/legacy`.
+The package defines no error classes; it throws those of `@leyyo/legacy`.
 
 ## Developer error codes
 
-- `leyyo.legacy.ssh.missing-host-fingerprint`: a connection without `hostFingerprint` (and without `isHostKeyUnchecked`).
+The codes of the `DeveloperError`s the package throws: a mistake in the code or its setup, never a runtime failure.
+
+| Code                                        | Message                                                 |
+| ------------------------------------------- | ------------------------------------------------------- |
+| `leyyo.legacy.ssh.memory-unknown-command`   | The SSH server in memory has no answer for this command |
+| `leyyo.legacy.ssh.missing-host-fingerprint` | The SSH connection \<name> has no hostFingerprint       |
+
 - `leyyo.core.transport.refused` (of `@leyyo/core`): `isHostKeyUnchecked` off loopback without an exception.
-- `leyyo.legacy.ssh.memory-unknown-command`: `LegacySshMemory` was asked a command it has no answer for.
 
 ## Testing without a server
 
