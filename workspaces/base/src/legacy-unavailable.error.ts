@@ -1,5 +1,6 @@
 import { ErrorDef, ServiceUnavailableError } from '@leyyo/core';
 import { FQN } from './namespace.ts';
+import { LEGACY_INTERNAL_PARAMS } from './internal-params.ts';
 
 /**
  * The legacy system cannot be reached: a refused or dropped connection, a connect that timed out.
@@ -7,5 +8,6 @@ import { FQN } from './namespace.ts';
  */
 @ErrorDef(FQN, {
   message: 'Legacy system {{connection}} is unavailable ({{op}})',
+  internalParams: LEGACY_INTERNAL_PARAMS,
 })
 export class LegacyUnavailableError extends ServiceUnavailableError {}

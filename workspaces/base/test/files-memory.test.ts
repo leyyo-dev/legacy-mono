@@ -2,8 +2,18 @@ import { describe, test } from 'vitest';
 import { strict as assert } from 'node:assert';
 import { text } from 'node:stream/consumers';
 import { Readable } from 'node:stream';
+import { errorTexts } from '@leyyo/core';
 import { testMatch, testTool } from '@leyyo/core/testing';
-import { LegacyConflictError, LegacyNotFoundError, LegacyRequestError } from '@leyyo/legacy';
+import {
+  LegacyAuthenticationError,
+  LegacyConflictError,
+  LegacyNotFoundError,
+  LegacyQuotaError,
+  LegacyRequestError,
+  LegacySystemError,
+  LegacyTimeoutError,
+  LegacyUnavailableError,
+} from '@leyyo/legacy';
 import { LegacyFilesMemory } from '@leyyo/legacy/testing';
 
 describe('memory files', () => {
@@ -87,5 +97,40 @@ describe('memory files', () => {
     const read = await files.read('a.bin');
     read[1] = 9;
     testMatch.same([...(await files.read('a.bin'))], [1, 2, 3]);
+  });
+
+  test('[legacy-t248] a wrong path answers a caller with the path and no connection or driver, while the service reads them', async () => {
+    const files = new LegacyFilesMemory('partner-ftp', 'ftp');
+    const wrong = await testTool.rejectionOf(files.read('/etc/passwd'));
+    assert.ok(wrong instanceof LegacyRequestError);
+    testMatch.like(wrong.params, { connection: 'partner-ftp', driver: 'ftp', path: '/etc/passwd' });
+    assert.ok(wrong.message.includes('partner-ftp'));
+    const json = wrong.toPublicJSON();
+    assert.deepEqual(json.params, { op: 'read', path: '/etc/passwd' });
+    assert.equal(json.message, 'Legacy system refused the request (read)');
+    assert.equal(errorTexts.localize(wrong), json.message);
+  });
+
+  test('[legacy-t249] every error class of the package keeps the connection and the driver out of an answer', () => {
+    const params = { connection: 'main', driver: 'sftp', op: 'exec', key: 'PATH', timeoutMs: 50 };
+    for (const cls of [
+      LegacyAuthenticationError,
+      LegacyConflictError,
+      LegacyNotFoundError,
+      LegacyQuotaError,
+      LegacyRequestError,
+      LegacySystemError,
+      LegacyTimeoutError,
+      LegacyUnavailableError,
+    ]) {
+      const error = new cls(params);
+      assert.deepEqual(
+        error.toPublicJSON().params,
+        { op: 'exec', key: 'PATH', timeoutMs: 50 },
+        cls.name,
+      );
+      assert.equal(error.params['connection'], 'main', cls.name);
+      assert.equal(error.params['driver'], 'sftp', cls.name);
+    }
   });
 });

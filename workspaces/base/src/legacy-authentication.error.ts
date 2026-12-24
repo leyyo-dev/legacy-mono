@@ -1,5 +1,6 @@
 import { BaseError, ErrorDef } from '@leyyo/core';
 import { FQN } from './namespace.ts';
+import { LEGACY_INTERNAL_PARAMS } from './internal-params.ts';
 
 /**
  * The legacy system refused the credentials or the rights of the connection (a permission denied
@@ -8,5 +9,6 @@ import { FQN } from './namespace.ts';
  */
 @ErrorDef(FQN, {
   message: 'Legacy system {{connection}} refused the credentials or the rights ({{op}})',
+  internalParams: LEGACY_INTERNAL_PARAMS,
 })
 export class LegacyAuthenticationError extends BaseError {}

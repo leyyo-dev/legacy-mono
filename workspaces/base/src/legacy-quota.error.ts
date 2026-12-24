@@ -1,5 +1,6 @@
 import { ErrorDef, TooManyRequestsError } from '@leyyo/core';
 import { FQN } from './namespace.ts';
+import { LEGACY_INTERNAL_PARAMS } from './internal-params.ts';
 
 /**
  * The legacy system refused the operation: a limit of connections, size or rate, or it was too
@@ -8,5 +9,6 @@ import { FQN } from './namespace.ts';
  */
 @ErrorDef(FQN, {
   message: 'Legacy system {{connection}} refused the operation: a limit was reached ({{op}})',
+  internalParams: LEGACY_INTERNAL_PARAMS,
 })
 export class LegacyQuotaError extends TooManyRequestsError {}
