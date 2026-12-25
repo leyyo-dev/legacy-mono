@@ -146,6 +146,8 @@ export abstract class LegacyBase<
   readonly name: string;
   /** The driver, e.g. `sftp`. */
   readonly tech: string;
+  /** The errors that `keepUp` was called for. */
+  private readonly _leavingUp = new WeakSet<LegacyUnavailableError>();
   private readonly _legacySettings: LegacySettings<O, C>;
   private readonly _legacyLibrary: unknown;
   /** The connection's own hooks, from `.hook(...)` of its setup. */
@@ -240,15 +242,18 @@ export abstract class LegacyBase<
    * operation does, after the config is loaded. Does nothing when it is open; a call while one
    * opens waits for that one.
    * @throws {LegacyUnavailableError} and the other error classes, mapped from the library's error.
+   * @param signal aborts the open (the deadline of a shared first open, `CONNECTIONS_OPEN_TIMEOUT_MS`
+   * of `@leyyo/core`): it fails at once, so the next call opens again, and a client that opens
+   * anyway is closed.
    */
-  async connect(): Promise<void> {
+  async connect(signal?: AbortSignal): Promise<void> {
     if (this._native !== undefined) {
       return;
     }
     // A missing or wrong config is the config's error, never one of the legacy system.
     this.resolved();
     // One open at a time: concurrent calls share it, so the driver never opens two clients.
-    const connecting = (this._legacyConnecting ??= this._legacyConnect());
+    const connecting = (this._legacyConnecting ??= this._legacyConnect(signal));
     try {
       await connecting;
     } finally {
@@ -259,10 +264,10 @@ export abstract class LegacyBase<
   }
 
   /** Opens the client and reports it; the work of one `connect`, however many wait for it. */
-  private async _legacyConnect(): Promise<void> {
+  private async _legacyConnect(signal: AbortSignal | undefined): Promise<void> {
     await this.measure('connect', async () => {
       try {
-        this._native = await this.open();
+        this._native = await this._legacyOpen(signal);
       } catch (e) {
         throw this.mapError(e, 'connect');
       }
@@ -278,6 +283,51 @@ export abstract class LegacyBase<
       library: this._legacyLibrary,
       own: this._legacyHooks,
     });
+  }
+
+  /**
+   * The client of `open`, or a `LegacyUnavailableError` as soon as `signal` aborts; a client that
+   * arrives after it is closed, and its failure dropped.
+   */
+  private async _legacyOpen(signal: AbortSignal | undefined): Promise<N> {
+    if (signal === undefined) {
+      return this.open();
+    }
+    const unavailable = (): LegacyUnavailableError =>
+      new LegacyUnavailableError({ connection: this.name, driver: this.tech, op: 'connect' });
+    if (signal.aborted) {
+      throw unavailable();
+    }
+    const aborted = Promise.withResolvers<never>();
+    const onAbort = (): void => {
+      aborted.reject(unavailable());
+    };
+    signal.addEventListener('abort', onAbort, { once: true });
+    const opening = this.open(signal);
+    try {
+      return await Promise.race([opening, aborted.promise]);
+    } catch (e) {
+      this._closeLate(opening, signal);
+      throw e;
+    } finally {
+      signal.removeEventListener('abort', onAbort);
+    }
+  }
+
+  /** Closes the client of an open that `signal` gave up, when it still arrives. */
+  private _closeLate(opening: Promise<N>, signal: AbortSignal): void {
+    if (!signal.aborted) {
+      return;
+    }
+    opening
+      .then((late) => this.shut(late))
+      .catch((e: unknown) => {
+        log.debug('A legacy connection given up while it opened ended with an error', {
+          connection: this.name,
+          driver: this.tech,
+          error: e,
+        });
+      });
   }
 
   /**
@@ -452,7 +502,7 @@ export abstract class LegacyBase<
       connection?.report();
       return result;
     } catch (e) {
-      if (OWN_CLASSES.some((c) => e instanceof c)) {
+      if (OWN_CLASSES.some((c) => e instanceof c) && !this.leavesUp(e)) {
         connection?.report(e);
       }
       legacyMetrics.measured(
@@ -465,14 +515,31 @@ export abstract class LegacyBase<
     }
   }
 
-  /** Creates the client of the library and connects; reads the options. */
-  protected abstract open(): Promise<N>;
+  /**
+   * Creates the client of the library and connects; reads the options. Once `signal` aborted, the
+   * open is given up and another may run: a driver that keeps state of its own beside the client
+   * writes none then.
+   */
+  protected abstract open(signal?: AbortSignal): Promise<N>;
   /** Closes the client of the library. */
   protected abstract shut(native: N): Promise<void>;
   /** The cheapest call that proves the system answers, for `ping`. */
   protected abstract check(native: N): Promise<void>;
   /** The error class of a library error; `undefined` for `LegacySystemError`. */
   protected abstract errorClassOf(e: unknown): LegacyErrorClass | undefined;
+
+  /**
+   * Makes an unavailable error leave the connection up: it is of one operation alone, on a
+   * connection that works.
+   */
+  protected keepUp(e: LegacyUnavailableError): void {
+    this._leavingUp.add(e);
+  }
+
+  /** Whether `keepUp` was called for an error. */
+  protected leavesUp(e: unknown): boolean {
+    return e instanceof LegacyUnavailableError && this._leavingUp.has(e);
+  }
 
   /** `LEGACY_EAGER`, once the config is loaded. */
   private _legacyAreaEager(): boolean | undefined {

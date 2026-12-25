@@ -368,7 +368,7 @@ export class LegacyImap extends LegacyBase<ImapFlow, LegacyImapOptions> {
    * `leyyo.core.transport.no-reason` for an exception without a reason in `staging` or
    * `production`.
    */
-  protected async open(): Promise<ImapFlow> {
+  protected async open(signal?: AbortSignal): Promise<ImapFlow> {
     const options = this.resolved();
     const { password, accessToken } = options;
     if (!password && !accessToken) {
@@ -391,8 +391,9 @@ export class LegacyImap extends LegacyBase<ImapFlow, LegacyImapOptions> {
         connection: this.name,
       });
     }
-    this._flow = await this._connect();
-    return this._flow;
+    const flow = await this._connect(signal);
+    this._flow = flow;
+    return flow;
   }
 
   protected async shut(native: ImapFlow): Promise<void> {
@@ -666,8 +667,11 @@ export class LegacyImap extends LegacyBase<ImapFlow, LegacyImapOptions> {
     });
   }
 
-  /** A new client of imapflow from the options and `.native(...)`, connected and logged in. */
-  private async _connect(): Promise<ImapFlow> {
+  /**
+   * A new client of imapflow from the options and `.native(...)`, connected and logged in; `signal`
+   * closes it while it connects.
+   */
+  private async _connect(signal?: AbortSignal): Promise<ImapFlow> {
     const { host, port, secure, user, password, accessToken, connectTimeoutMs, timeoutMs } =
       this.resolved();
     const library = (this.library ?? {}) as LegacyImapNative;
@@ -696,11 +700,18 @@ export class LegacyImap extends LegacyBase<ImapFlow, LegacyImapOptions> {
         });
       }
     });
+    const giveUp = (): void => {
+      flow.close();
+    };
+    signal?.addEventListener('abort', giveUp, { once: true });
     try {
       await flow.connect();
+      signal?.throwIfAborted();
     } catch (e) {
       flow.close();
       throw e;
+    } finally {
+      signal?.removeEventListener('abort', giveUp);
     }
     return flow;
   }

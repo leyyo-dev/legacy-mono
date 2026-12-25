@@ -1,6 +1,6 @@
 import { afterEach, describe, test, vi } from 'vitest';
 import { strict as assert } from 'node:assert';
-import { Injectable, Logger } from '@leyyo/core';
+import { Injectable, Logger, timeLimits } from '@leyyo/core';
 import { testMatch, testTool } from '@leyyo/core/testing';
 import {
   InjectLegacy,
@@ -157,6 +157,38 @@ describe('operations', () => {
     assert.equal(legacy.openedClients.length, 1);
     assert.equal(legacy.openedClients[0]?.isClosed, true);
     assert.equal(legacy.isConnected, false);
+  });
+
+  test('[legacy-t251] the abort of a shared first open ends the hanging open, so the next one connects', async () => {
+    const legacy = FakeLegacy.create('aborted').configure({}).attach();
+    const gate = Promise.withResolvers<undefined>();
+    legacy.openGate = gate.promise;
+    const controller = new AbortController();
+    const opening = legacy.connect(controller.signal).catch((e: unknown) => e);
+    controller.abort();
+    assert.equal(await timeLimits.outlasts(opening, 500), false);
+    assert.ok((await opening) instanceof LegacyUnavailableError);
+    // Already aborted: nothing opens.
+    await assert.rejects(legacy.connect(controller.signal), LegacyUnavailableError);
+    assert.equal(legacy.openedClients.length, 0);
+    legacy.openGate = undefined;
+    await legacy.connect();
+    assert.equal(legacy.native, legacy.openedClients[0]);
+    // The client of the hanging open arrives late: it is closed, the live one stays.
+    gate.resolve(undefined);
+    await vi.waitFor(() => {
+      assert.equal(legacy.openedClients.length, 2);
+      assert.equal(legacy.openedClients[1]?.isClosed, true);
+    });
+    assert.equal(legacy.openedClients[0]?.isClosed, false);
+    await legacy.close();
+    // The host hands the signal of `connections` on.
+    const hosted = FakeLegacy.create('hosted').configure({ eager: true }).attach();
+    const connect = vi.spyOn(hosted, 'connect');
+    const host = new LegacyHost();
+    await host.connect();
+    assert.ok(connect.mock.calls[0]?.[0] instanceof AbortSignal);
+    await host.close();
   });
 });
 

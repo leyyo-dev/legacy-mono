@@ -151,6 +151,11 @@ only from the driver's `/sdk` entry (`import { ssh2 } from '@leyyo/legacy-ssh/sd
 - Concurrent first operations share one open. One whose open fails fails with the mapped error
   (`op: 'connect'`), and the next operation tries again; an optional connection is marked down
   and tried again in the background.
+- **Behaviour change (2026-12-24):** an open that outlasts the deadline of the shared open
+  (`CONNECTIONS_OPEN_TIMEOUT_MS` of `@leyyo/core`, 30 seconds by default) is given up:
+  `connect(signal)` fails at once with `LegacyUnavailableError`, the next operation opens again, and
+  a client that arrives late is closed without touching the live one (legacy-t251 … legacy-t256).
+  Before, every later open waited for the hanging one. A driver gets the signal in `open(signal)`.
 - The health check of an optional connection that never opened answers `UP` with
   `{ connection: 'idle' }` and asks nothing; a required one (the default) is opened by its check,
   so a system that is down reads `DOWN` before the first operation. Once open it asks the system

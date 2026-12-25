@@ -56,9 +56,9 @@ describe('SOAP in memory', () => {
     assert.ok(bad instanceof LegacyRequestError);
     testMatch.like(bad.params, {
       faultCode: 'soap:Client',
-      faultString: 'Invalid TCKN',
       op: 'call',
     });
+    testMatch.like(bad.sensitive, { faultString: 'Invalid TCKN' });
     await assert.rejects(memory.call('Down', {}), LegacySystemError);
     await assert.rejects(memory.call('Denied', {}), LegacyAuthenticationError);
     await assert.rejects(memory.call('Broken', {}), LegacySystemError);

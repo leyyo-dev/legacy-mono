@@ -29,6 +29,9 @@ const SIGNAL_REQUEST = / Inbound: CHANNEL_REQUEST \(r:\d+, signal: (\w+)\)$/;
 export const FAKE_USER = 'leyyo';
 export const FAKE_PASSWORD = 'secret';
 
+/** A command whose channel the server closes after some output, without an exit status. */
+export const NO_STATUS = 'leyyo-no-status';
+
 /** A running fake server. */
 export interface FakeSshServer {
   readonly port: number;
@@ -44,6 +47,8 @@ export interface FakeSshServer {
   readonly connections: number;
   /** The names of the signals its clients asked for their commands (`KILL`), oldest first. */
   readonly signals: readonly string[];
+  /** What its clients answered to the password prompt of keyboard-interactive. */
+  readonly answers: readonly string[];
   /** Closes every connection of its clients, as a dropped network would. */
   drop(): void;
   /**
@@ -55,8 +60,11 @@ export interface FakeSshServer {
   stop(): Promise<void>;
 }
 
-/** Starts a fake server on a free port of localhost. */
-export async function startFakeSshServer(): Promise<FakeSshServer> {
+/**
+ * Starts a fake server on a free port of localhost; with `isStatusless` it closes the channel of every
+ * command without an exit status, as some network devices do.
+ */
+export async function startFakeSshServer(isStatusless = false): Promise<FakeSshServer> {
   const temp = testKit.tempFolder();
   const folder = temp.path;
   const hostKey = keyPair();
@@ -68,6 +76,7 @@ export async function startFakeSshServer(): Promise<FakeSshServer> {
   const frozen = new Set<Socket>();
   let logins = 0;
   const signals: string[] = [];
+  const answers: string[] = [];
   // ssh2's server hands a `signal` request to no listener once the command runs (its channel is
   // no session any more), so the requests are read from its protocol trace. The command is not
   // signalled here; a closed channel kills it below.
@@ -82,11 +91,21 @@ export async function startFakeSshServer(): Promise<FakeSshServer> {
     client.on('close', () => clients.delete(client));
     client.on('error', () => undefined);
     client.on('authentication', (ctx) => {
-      if (isAccepted(ctx, userPublic)) {
+      if (ctx.method === 'keyboard-interactive') {
+        ctx.prompt([{ prompt: 'Password: ', echo: false }], (given) => {
+          answers.push(...given);
+          if (given[0] === FAKE_PASSWORD) {
+            logins++;
+            ctx.accept();
+          } else {
+            ctx.reject();
+          }
+        });
+      } else if (isAccepted(ctx, userPublic)) {
         logins++;
         ctx.accept();
       } else {
-        ctx.reject(['password', 'publickey']);
+        ctx.reject(['password', 'publickey', 'keyboard-interactive']);
       }
     });
     client.on('ready', () => {
@@ -94,6 +113,11 @@ export async function startFakeSshServer(): Promise<FakeSshServer> {
         const session = acceptSession();
         session.on('exec', (accept, _reject, info) => {
           const channel = accept();
+          if (isStatusless || info.command.includes(NO_STATUS)) {
+            channel.write('part');
+            channel.close();
+            return;
+          }
           const child = spawn('sh', ['-c', info.command], { cwd: folder });
           channel.pipe(child.stdin);
           child.stdin.on('error', () => undefined);
@@ -130,6 +154,9 @@ export async function startFakeSshServer(): Promise<FakeSshServer> {
     },
     get signals() {
       return signals;
+    },
+    get answers() {
+      return answers;
     },
     drop() {
       for (const client of clients) {

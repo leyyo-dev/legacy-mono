@@ -1,3 +1,4 @@
+import { connect, type TLSSocket } from 'node:tls';
 import { DeveloperError, transportPolicy, type HookSet, type TransportTls } from '@leyyo/core';
 import {
   LegacyAuthenticationError,
@@ -224,13 +225,16 @@ export class LegacyLdap extends LegacyBase<Client, LegacyLdapOptions> {
   /**
    * Whether `password` is the password of `dn`: binds as that user on a client of its own, which
    * it closes right after; the service connection is untouched. A wrong password, an unknown user
-   * and an empty password (an LDAP server accepts it as an anonymous bind) are `false`.
+   * and an empty or missing password (an LDAP server may accept it as an anonymous bind) are
+   * `false`.
    * @throws {LegacyUnavailableError} when the server cannot be reached, and the other error
    * classes, mapped from the library's error.
    */
   authenticate(dn: string, password: string): Promise<boolean> {
     return this.run('authenticate', async () => {
-      if (dn === '' || password === '') {
+      // A password that is no text (a field missing in a body nobody checked) would go out as an
+      // empty one: an anonymous bind, which some servers accept.
+      if (!dn || typeof password !== 'string' || password === '') {
         return false;
       }
       const { InvalidCredentialsError } = await ldaptsLibrary.load();
@@ -309,7 +313,8 @@ export class LegacyLdap extends LegacyBase<Client, LegacyLdapOptions> {
   /**
    * Creates the client, upgrades it with StartTLS when asked and binds as `bindDn`; the options
    * win over `.native(...)`.
-   * @throws {DeveloperError} `leyyo.legacy.ldap.invalid-url`, `leyyo.legacy.ldap.start-tls-on-ldaps`;
+   * @throws {DeveloperError} `leyyo.legacy.ldap.invalid-url`,
+   * `leyyo.legacy.ldap.start-tls-on-ldaps`, `leyyo.legacy.ldap.missing-password`;
    * `leyyo.core.transport.refused` off loopback without `ldaps://` or StartTLS verified and
    * without an exception, `leyyo.core.transport.no-reason` for an exception without a reason in
    * `staging` or `production`.
@@ -338,6 +343,18 @@ export class LegacyLdap extends LegacyBase<Client, LegacyLdapOptions> {
           driver: this.tech,
           hint: 'StartTLS on a connection that is already TLS fails on the server.',
           fix: 'Use ldap://host:389 with startTls: true, or ldaps://host:636 without startTls.',
+        },
+      );
+    }
+    if (options.bindDn && !options.password) {
+      throw new DeveloperError(
+        'leyyo.legacy.ldap.missing-password',
+        'An LDAP connection with a bindDn needs its password',
+        {
+          connection: this.name,
+          driver: this.tech,
+          hint: 'A bind with a DN and no password is an anonymous one (RFC 4513, 5.1.2): some servers accept it, and searches silently miss entries.',
+          fix: 'Set password (LEGACY_LDAP_PASSWORD) next to bindDn, or leave bindDn (LEGACY_LDAP_BIND_DN) out for an anonymous connection.',
         },
       );
     }
@@ -393,13 +410,64 @@ export class LegacyLdap extends LegacyBase<Client, LegacyLdapOptions> {
   private async _client(): Promise<Client> {
     const { url, connectTimeoutMs, timeoutMs } = this.resolved();
     const { Client } = await ldaptsLibrary.load();
-    return new Client({
-      ...(this.library as LegacyLdapNative | undefined),
+    const { tlsOptions, ...library } = (this.library ?? {}) as LegacyLdapNative;
+    const secure = library.createSecureConnection ?? connect;
+    const client: Client = new Client({
+      ...library,
+      // With them ldapts speaks TLS from the first byte, also on an `ldap://` URL; StartTLS gets
+      // them from `_secure`.
+      ...(this._isLdaps(url) && tlsOptions !== undefined ? { tlsOptions } : {}),
+      createSecureConnection: ((...args: Parameters<typeof connect>) => {
+        const socket = secure(...args);
+        socket.once('close', () => {
+          this._markClosed(client, socket);
+        });
+        this._limitHandshake(socket, args[0]);
+        return socket;
+      }) as typeof connect,
       url,
       // ldapts waits without a limit when they are missing; 0 keeps that.
       connectTimeout: connectTimeoutMs ?? CONNECT_TIMEOUT_MS,
       timeout: timeoutMs ?? TIMEOUT_MS,
     });
+    return client;
+  }
+
+  /**
+   * Tells the client that its TLS socket closed. ldapts (9.2) listens to the socket it opened, not
+   * to the one StartTLS put in its place, so `isConnected` stayed `true` after a drop and the next
+   * operation waited for its whole `timeoutMs` on a dead socket.
+   */
+  private _markClosed(client: Client, socket: TLSSocket): void {
+    const state = client as unknown as { socket?: unknown; connected: boolean; bound: boolean };
+    if (state.socket === socket) {
+      state.connected = false;
+      state.bound = false;
+    }
+  }
+
+  /**
+   * Ends a StartTLS handshake the server does not finish within `connectTimeoutMs`: ldapts (9.2)
+   * waits for it without a limit, and its `connectTimeout` is over once the TCP connection is up.
+   */
+  private _limitHandshake(socket: TLSSocket, options: unknown): void {
+    const { socket: plain } = options as { socket?: { destroy(): void } };
+    const limitMs = this.resolved().connectTimeoutMs ?? CONNECT_TIMEOUT_MS;
+    if (plain === undefined || limitMs <= 0) {
+      return;
+    }
+    const timer = setTimeout(() => {
+      socket.destroy(
+        new LegacyUnavailableError({ connection: this.name, driver: this.tech, op: 'connect' }),
+      );
+      plain.destroy();
+    }, limitMs);
+    const stop = (): void => {
+      clearTimeout(timer);
+    };
+    socket.once('secureConnect', stop);
+    socket.once('error', stop);
+    socket.once('close', stop);
   }
 
   /**
@@ -458,23 +526,35 @@ export class LegacyLdap extends LegacyBase<Client, LegacyLdapOptions> {
   private async _prepare(client: Client): Promise<void> {
     await this._secure(client);
     const { bindDn, password } = this.resolved();
-    if (bindDn !== undefined && bindDn !== '') {
-      await client.bind(bindDn, password ?? '');
+    if (bindDn && password) {
+      await client.bind(bindDn, password);
     }
   }
 
   /**
    * Binds again after the server dropped the connection: ldapts connects again by itself, but
-   * without StartTLS and without a bind. Concurrent operations wait for one rebind.
+   * without StartTLS and without a bind. Concurrent operations wait for one rebind, also once its
+   * TCP connection is up: before StartTLS and the bind are done, an operation would go out in plain
+   * text and as nobody.
    */
   private async _ready(native: Client): Promise<void> {
-    if (native.isConnected) {
+    if (this._rebinding === undefined && native.isConnected) {
       return;
     }
-    this._rebinding ??= this._prepare(native).finally(() => {
+    this._rebinding ??= this._rebind(native).finally(() => {
       this._rebinding = undefined;
     });
     await this._rebinding;
+  }
+
+  /** `_prepare` again; a connection it could not finish is closed, so nothing runs on it. */
+  private async _rebind(native: Client): Promise<void> {
+    try {
+      await this._prepare(native);
+    } catch (e) {
+      await native.unbind().catch(() => undefined);
+      throw e;
+    }
   }
 
   /** A filter text parsed before the search, so a wrong one fails without the network. */

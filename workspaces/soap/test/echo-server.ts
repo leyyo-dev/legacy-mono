@@ -37,8 +37,8 @@ function textOf(value: unknown): string | undefined {
  * - `/secure`: the same, behind HTTP Basic (the WSDL too, `/secure?wsdl`);
  * - `/status/<n>`: answers HTTP status `n` with an HTML body, as a gateway would.
  *
- * `Echo` answers its text, `ClientFault` and `ServerFault` fail with a fault of the client and of
- * the server, `Secure` checks a WS-Security UsernameToken, `Slow` answers after 300 ms.
+ * `Echo` answers its text, `ClientFault` (whose fault repeats the text) and `ServerFault` fail with
+ * a fault of the client and of the server, `Secure` checks a WS-Security UsernameToken, `Slow` answers after 300 ms.
  */
 export class EchoServer {
   /** The SOAP headers of the last call. */
@@ -110,8 +110,12 @@ export class EchoServer {
             remember(headers);
             return { text: args.text ?? '' };
           },
-          ClientFault: () => {
-            throw fault({ faultcode: 'soap:Client', faultstring: 'The text is wrong' });
+          ClientFault: (args: TextArgs) => {
+            throw fault({
+              faultcode: 'soap:Client',
+              faultstring: `The text is wrong: ${args.text ?? ''}`,
+              detail: { text: args.text ?? '' },
+            });
           },
           ServerFault: () => {
             throw fault({ faultcode: 'soap:Server', faultstring: 'The database is down' });

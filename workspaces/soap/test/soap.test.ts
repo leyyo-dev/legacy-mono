@@ -24,6 +24,7 @@ import {
   legacyMetrics,
 } from '@leyyo/legacy';
 import { LEGACY_SOAP_CONFIG, LegacySoap } from '@leyyo/legacy-soap';
+import { StalledProxy } from '../../base/test/stalled-proxy.ts';
 import { EchoServer, PASSWORD, USER, WSDL_FILE } from './echo-server.ts';
 
 const BROKEN_WSDL = new URL('fixtures/broken.wsdl', import.meta.url).pathname;
@@ -56,6 +57,22 @@ describe('without a server', () => {
       assert.ok(error instanceof DeveloperError);
       assert.equal(error.code, 'leyyo.legacy.soap.missing-user');
       assert.equal(db.isConnected, false);
+    }
+  });
+
+  test('[legacy-t274] basic and ws-security without a password stop connect; an empty one given on purpose goes out', async () => {
+    for (const security of ['basic', 'ws-security'] as const) {
+      const options = { wsdlUrl: WSDL_FILE, security, user: USER };
+      const db = LegacySoap.create(security).configure(options).attach();
+      const error = await testTool.rejectionOf(db.connect());
+      assert.ok(error instanceof DeveloperError);
+      assert.equal(error.code, 'leyyo.legacy.soap.missing-password');
+      assert.equal(db.isConnected, false);
+      const empty = LegacySoap.create(`${security}-empty`)
+        .configure({ ...options, password: '' })
+        .attach();
+      await empty.connect();
+      assert.equal(empty.isConnected, true);
     }
   });
 
@@ -112,9 +129,9 @@ describe('without a server', () => {
       op: 'call',
       faultCode: 'env:Sender',
       faultSubcode: 'm:Amount',
-      faultString: 'Too big',
       status: 500,
     });
+    testMatch.like(mapped.sensitive, { faultString: 'Too big' });
   });
 
   test('[legacy-t237] the params of a mapped error never carry the body of the answer', () => {
@@ -131,7 +148,9 @@ describe('without a server', () => {
       const mapped = db.mapError(error, 'call');
       assert.ok(!JSON.stringify(mapped.params).includes('secret-detail'));
     }
-    testMatch.like(db.mapError(fault, 'call').params, { faultString: 'down', status: 500 });
+    const mapped = db.mapError(fault, 'call');
+    testMatch.like(mapped.params, { faultCode: 'soap:Server', status: 500 });
+    testMatch.like(mapped.sensitive, { faultString: 'down' });
   });
 
   test('[legacy-t236] the metrics label every call op="call", never with the operation name', async () => {
@@ -308,6 +327,67 @@ describe('without a server', () => {
     assert.ok(!Object.keys(call).includes('Authorization'));
   });
 
+  test('[legacy-t277] without an endpoint the credentials and headers go to the origin of every port of the WSDL', async () => {
+    const wsdl = readFileSync(WSDL_FILE, 'utf8')
+      .replace('http://127.0.0.1:9/echo', 'https://one.example/echo')
+      .replace(
+        '</service>',
+        '<port name="TwoPort" binding="tns:EchoBinding">' +
+          '<soap:address location="https://two.example/echo"/></port></service>',
+      );
+    const sent: { url: string; headers: Record<string, unknown> }[] = [];
+    const request = (options: Record<string, unknown>): Promise<unknown> => {
+      const isCall = options['method'] === 'POST';
+      if (isCall) {
+        sent.push({
+          url: String(options['url']),
+          headers: options['headers'] as Record<string, unknown>,
+        });
+      }
+      const data = isCall
+        ? '<soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/"><soap:Body>' +
+          '<EchoResponse xmlns="http://leyyo.test/echo"><text>hi</text></EchoResponse>' +
+          '</soap:Body></soap:Envelope>'
+        : wsdl;
+      return Promise.resolve({ status: 200, headers: {}, data, config: options });
+    };
+    const db = LegacySoap.create('ports')
+      .configure({
+        wsdlUrl: 'https://soap.example/echo?wsdl',
+        headers: { 'Api-Key': 'k1' },
+        security: 'basic',
+        user: USER,
+        password: PASSWORD,
+      })
+      .native({ request: request as never })
+      .attach();
+    await db.connect();
+    interface Port {
+      Echo(args: object, done: (e: Error | null) => void): void;
+    }
+    const [service] = Object.keys(db.native.wsdl.definitions.services);
+    const ports = (db.native as unknown as Record<string, Record<string, Port>>)[service ?? ''];
+    for (const port of Object.values(ports ?? {})) {
+      await new Promise<void>((resolve, reject) => {
+        port.Echo({ text: 'hi' }, (e) => {
+          if (e) {
+            reject(e);
+          } else {
+            resolve();
+          }
+        });
+      });
+    }
+    testMatch.same(sent.map((s) => s.url).sort(), [
+      'https://one.example/echo',
+      'https://two.example/echo',
+    ]);
+    for (const { url, headers } of sent) {
+      assert.equal(headers['Api-Key'], 'k1', url);
+      assert.match(String(headers['Authorization']), /^Basic /, url);
+    }
+  });
+
   test('[legacy-t154] a call and the WSDL download wait 60 seconds by default; 0 turns the limit off', async () => {
     const wsdl = readFileSync(WSDL_FILE, 'utf8');
     const sent: Record<string, unknown>[] = [];
@@ -412,14 +492,29 @@ describe('on a SOAP server in the process', () => {
     testMatch.like(client.params, {
       op: 'call',
       faultCode: 'soap:Client',
-      faultString: 'The text is wrong',
     });
+    testMatch.like(client.sensitive, { faultString: 'The text is wrong: x' });
     const system = await testTool.rejectionOf(db.call('ServerFault', { text: 'x' }));
     assert.ok(system instanceof LegacySystemError);
     testMatch.like(system.params, {
       faultCode: 'soap:Server',
-      faultString: 'The database is down',
     });
+    testMatch.like(system.sensitive, { faultString: 'The database is down' });
+  });
+
+  test('[legacy-t250] the free text and the detail of a fault stay out of the answer, the params, the causes and the stack', async () => {
+    const db = LegacySoap.create()
+      .configure({ wsdlUrl: WSDL_FILE, endpoint: `${server.url}/echo` })
+      .attach();
+    await db.connect();
+    const error = await testTool.rejectionOf(db.call('ClientFault', { text: '12345678901' }));
+    assert.ok(error instanceof LegacyRequestError);
+    assert.equal(JSON.stringify(error.toPublicJSON()).includes('12345678901'), false);
+    // What the log writes: the params, the stack and the causes.
+    assert.equal(JSON.stringify(error).includes('12345678901'), false);
+    assert.equal(String(error.stack).includes('12345678901'), false);
+    assert.ok(String(error.stack).includes('SOAP Fault soap:Client'));
+    testMatch.like(error.sensitive, { faultString: 'The text is wrong: 12345678901' });
   });
 
   test('[legacy-t159] basic sends the credentials with the WSDL and the calls; none is refused', async () => {
@@ -583,6 +678,35 @@ describe('on a SOAP server in the process', () => {
   });
 });
 
+describe('an open given up at its deadline', () => {
+  test('[legacy-t256] a WSDL that arrives late leaves the state of the live connection alone', async () => {
+    const server = await EchoServer.start();
+    const proxy = await StalledProxy.start(Number(new URL(server.url).port));
+    const at = `http://127.0.0.1:${String(proxy.port)}`;
+    const db = LegacySoap.create('given-up')
+      .configure({ wsdlUrl: `${at}/echo?wsdl`, endpoint: `${server.url}/echo` })
+      .attach();
+    try {
+      const controller = new AbortController();
+      const opening = testTool.rejectionOf(db.connect(controller.signal));
+      await vi.waitFor(() => {
+        assert.equal(proxy.accepted, 1);
+      });
+      controller.abort();
+      assert.ok((await opening) instanceof LegacyUnavailableError);
+      await db.connect();
+      proxy.release();
+      await testTool.settle(200);
+      assert.ok(db.operations().length > 0);
+      assert.equal((await db.call<EchoResult>('Echo', { text: 'live' })).result.text, 'live');
+    } finally {
+      await db.close();
+      await proxy.stop();
+      await server.stop();
+    }
+  });
+});
+
 describe('transport policy (common-1660)', () => {
   // An earlier test may have left an exception of its own.
   beforeEach(() => {
@@ -650,6 +774,41 @@ describe('transport policy (common-1660)', () => {
     await local.connect();
     testMatch.same(transportPolicy.exceptions(), []);
     agent.destroy();
+  });
+
+  test('[legacy-t262] every port of the WSDL is checked, not only the first; an endpoint takes their place', async () => {
+    load('production');
+    const urls: string[] = [];
+    const port =
+      '<port name="OldPort" binding="tns:EchoBinding">' +
+      '<soap:address location="http://soap.bank.example/old"/></port></service>';
+    const request = async (options: Record<string, unknown>): Promise<unknown> => {
+      const answer = (await serve('https://soap.bank.example/echo', urls)(options)) as {
+        readonly data: string;
+      };
+      return { ...answer, data: answer.data.replace('</service>', port) };
+    };
+    const options = {
+      wsdlUrl: 'https://soap.bank.example/echo?wsdl',
+      security: 'ws-security',
+      user: USER,
+      password: PASSWORD,
+    } as const;
+    const two = LegacySoap.create('two-ports')
+      .configure(options)
+      .native({ request: request as never })
+      .attach();
+    const error = await testTool.rejectionOf(two.connect());
+    assert.ok(error instanceof DeveloperError);
+    assert.equal(error.code, 'leyyo.core.transport.refused');
+    testMatch.like(error.params, { kind: 'soap', name: 'two-ports', tls: 'none' });
+    assert.equal(two.isConnected, false);
+    // With an endpoint every call goes there, so the addresses of the WSDL do not count.
+    const fixed = LegacySoap.create('fixed')
+      .configure({ ...options, endpoint: 'https://soap.bank.example/echo' })
+      .native({ request: request as never })
+      .attach();
+    await fixed.connect();
   });
 
   test('[legacy-t224] an exception from the options or LEGACY_SOAP_INSECURE_REASON lets plain http through; a blank reason is refused in production', async () => {

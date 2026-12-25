@@ -246,7 +246,8 @@ export class LegacySoap extends LegacyBase<Client, LegacySoapOptions, LegacySoap
 
   /**
    * Turns an error of the library into an error class of the package, the original as its cause;
-   * the code and the text of a SOAP Fault and the HTTP status go into its params.
+   * the code of a SOAP Fault and the HTTP status go into its params. The text of the Fault is the
+   * other system's free text and may name a person or a server: it is `sensitive.faultString`.
    */
   override mapError(e: unknown, op = 'native'): BaseError {
     if (e instanceof BaseError) {
@@ -255,13 +256,13 @@ export class LegacySoap extends LegacyBase<Client, LegacySoapOptions, LegacySoap
     const cls = this.errorClassOf(e) ?? LegacySystemError;
     const fault = this._faultOf(e);
     const status = this._statusOf(e);
-    return cls.from(e, {
+    return cls.from(fault === undefined ? e : this._withoutText(e, fault), {
       connection: this.name,
       driver: this.tech,
       op,
       ...(fault === undefined ? {} : { faultCode: fault.code }),
       ...(fault?.subcode === undefined ? {} : { faultSubcode: fault.subcode }),
-      ...(fault?.text === undefined ? {} : { faultString: fault.text }),
+      ...(fault?.text === undefined ? {} : { $sensitive: { faultString: fault.text } }),
       ...(status === undefined ? {} : { status }),
     });
   }
@@ -269,12 +270,13 @@ export class LegacySoap extends LegacyBase<Client, LegacySoapOptions, LegacySoap
   /**
    * Loads the WSDL and creates the client; the options win over `.native(...)`, and its `tls`
    * over its `httpsAgent`.
-   * @throws {DeveloperError} `leyyo.legacy.soap.missing-user`; `leyyo.core.transport.refused` for
+   * @throws {DeveloperError} `leyyo.legacy.soap.missing-user`,
+   * `leyyo.legacy.soap.missing-password`; `leyyo.core.transport.refused` for
    * an `http://` WSDL or service address off loopback without an exception,
    * `leyyo.core.transport.no-reason` for an exception without a reason in `staging` or
    * `production`.
    */
-  protected async open(): Promise<Client> {
+  protected async open(signal?: AbortSignal): Promise<Client> {
     const options = this.resolved();
     const { wsdlUrl, endpoint, user, password, connectTimeoutMs, timeoutMs, maxResponseBytes } =
       options;
@@ -289,6 +291,19 @@ export class LegacySoap extends LegacyBase<Client, LegacySoapOptions, LegacySoap
           security,
           hint: 'Basic authentication and the WS-Security UsernameToken both send a user and a password.',
           fix: "Set user and password (LEGACY_SOAP_USER, LEGACY_SOAP_PASSWORD), or security: 'none'.",
+        },
+      );
+    }
+    if (security !== 'none' && password === undefined) {
+      throw new DeveloperError(
+        'leyyo.legacy.soap.missing-password',
+        'SOAP security basic and ws-security need a password',
+        {
+          connection: this.name,
+          driver: this.tech,
+          security,
+          hint: 'Without one the driver would send an empty password, which the service answers as a wrong one.',
+          fix: "Set password (LEGACY_SOAP_PASSWORD), or security: 'none'. A user whose password is empty needs password: '' in the options in code.",
         },
       );
     }
@@ -354,15 +369,21 @@ export class LegacySoap extends LegacyBase<Client, LegacySoapOptions, LegacySoap
           .map((h) => this._headerXml(client, h))
           .join(''),
       );
+      // Without an endpoint a call goes to the address of its own port in the WSDL: each is checked
+      // once it is known, before any call.
+      const locations = endpoint === undefined ? this._locationsOf(client) : [];
+      for (const location of locations) {
+        this._checkTransport(location, options, agent);
+      }
+      // An open given up keeps no state: another one may run already.
+      signal?.throwIfAborted();
       this._transport = transport;
       this._ownAgent = ownAgent;
-      this._probeUrl = endpoint ?? this._locationOf(client);
-      if (endpoint === undefined && this._probeUrl !== undefined) {
-        // The service's address comes from the WSDL: checked once it is known, before any call.
-        this._checkTransport(this._probeUrl, options, agent);
-      }
-      // The calls go to the service: its origin gets the headers and the credentials too.
-      if (this._probeUrl !== undefined && !transport.trust(this._probeUrl)) {
+      this._probeUrl = endpoint ?? locations[0];
+      // The calls go to the service: the origin of each address gets the headers and the
+      // credentials too.
+      const addresses = endpoint === undefined ? locations : [endpoint];
+      if (addresses.filter((i) => !transport.trust(i)).length > 0) {
         log.warn(
           'The service is plain http after an https WSDL; its calls go without the headers',
           {
@@ -535,16 +556,17 @@ export class LegacySoap extends LegacyBase<Client, LegacySoapOptions, LegacySoap
     });
   }
 
-  /** The address of the first port of the WSDL; `undefined` when it has none. */
-  private _locationOf(client: Client): string | undefined {
+  /** The addresses of the ports of the WSDL, each once, in its order. */
+  private _locationsOf(client: Client): string[] {
+    const locations = new Set<string>();
     for (const service of Object.values(client.wsdl.definitions.services)) {
       for (const port of Object.values(service.ports)) {
         if (typeof port.location === 'string' && /^https?:/i.test(port.location)) {
-          return port.location;
+          locations.add(port.location);
         }
       }
     }
-    return undefined;
+    return [...locations];
   }
 
   /** A SOAP header as XML. */
@@ -578,6 +600,27 @@ export class LegacySoap extends LegacyBase<Client, LegacySoapOptions, LegacySoap
       subcode: this._text(this._path(fault, 'Code', 'Subcode', 'Value')),
       text: this._text(this._path(fault, 'Reason', 'Text')),
     };
+  }
+
+  /**
+   * The library's error of a Fault as the cause of the mapped one: the library writes the text and
+   * the detail of the Fault into its message, which the log would print with the stack.
+   */
+  private _withoutText(e: unknown, fault: SoapFault): unknown {
+    if (!(e instanceof Error)) {
+      return e;
+    }
+    const message = `SOAP Fault ${fault.code}`;
+    // A function, so a `$&` in the text is no pattern.
+    const stack = e.stack?.replace(e.message, () => message);
+    const copy = Object.create(
+      Object.getPrototypeOf(e) as object,
+      Object.getOwnPropertyDescriptors(e),
+    ) as Error;
+    const hidden = { configurable: true, enumerable: false, writable: true };
+    Object.defineProperty(copy, 'message', { ...hidden, value: message });
+    Object.defineProperty(copy, 'stack', { ...hidden, value: stack });
+    return copy;
   }
 
   /** The error class of a SOAP Fault, by the local names of its code and subcode. */

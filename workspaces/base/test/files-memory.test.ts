@@ -42,6 +42,15 @@ describe('memory files', () => {
     assert.equal(await files.exists('nothing'), false);
   });
 
+  test('[legacy-t259] a .. between backslashes is refused as by the drivers; a backslash in a name is kept', async () => {
+    const files = new LegacyFilesMemory('files');
+    for (const path of ['x\\..\\..\\secret.txt', 'a/..\\b', 'a\\../b']) {
+      await assert.rejects(files.read(path), LegacyRequestError, path);
+    }
+    await files.write('a\\b..txt', 'x');
+    assert.equal(await files.exists('a\\b..txt'), true);
+  });
+
   test('[legacy-t31] the errors of the drivers: request, not found, conflict', async () => {
     const files = new LegacyFilesMemory('files');
     await files.write('a.txt', 'a');

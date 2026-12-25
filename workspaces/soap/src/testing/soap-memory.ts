@@ -65,10 +65,10 @@ interface FaultAnswer {
  * `memory`. `call` runs the handler and keeps every call in `calls`; an operation without an answer
  * is `leyyo.legacy.soap.unknown-operation`, as with the driver. A Fault is mapped as the driver
  * maps one (`soap:Client` `LegacyRequestError`, `soap:Server` `LegacySystemError`, an
- * authentication code `LegacyAuthenticationError`), with `faultCode` and `faultString` in its
- * params; any other error a handler throws becomes `LegacySystemError`. No WSDL is read, no XML is
- * written, no HTTP request is sent: headers, security and timeouts are not used. Its `native` is no
- * soap client; code that uses it directly is not covered.
+ * authentication code `LegacyAuthenticationError`), with `faultCode` in its params and
+ * `faultString` in its `sensitive`; any other error a handler throws becomes `LegacySystemError`. No
+ * WSDL is read, no XML is written, no HTTP request is sent: headers, security and timeouts are not
+ * used. Its `native` is no soap client; code that uses it directly is not covered.
  */
 export class LegacySoapMemory extends LegacySoap {
   /**

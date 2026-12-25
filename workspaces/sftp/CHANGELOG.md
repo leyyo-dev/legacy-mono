@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.25 (2026-12-25)
+
+legacy: ftp, sftp, ssh, ldap, imap and soap hold on cut connections and time limits
+
 ## 2.0.24 (2026-12-24)
 
 READMEs: the lists of environment keys, errors, codes and literals written by leyyo-build lists and checked with the others (broker-11)

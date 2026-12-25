@@ -1,9 +1,11 @@
-import { createReadStream } from 'node:fs';
+import { createReadStream, existsSync } from 'node:fs';
+import { join } from 'node:path';
 import { Readable } from 'node:stream';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, test, vi } from 'vitest';
 import { strict as assert } from 'node:assert';
 import {
   config,
+  connections,
   DeveloperError,
   developerWarnings,
   envSource,
@@ -15,6 +17,7 @@ import {
 import { testMatch, testTool } from '@leyyo/core/testing';
 import {
   LegacyAuthenticationError,
+  LegacyHost,
   LegacyQuotaError,
   LegacyRequestError,
   LegacySystemError,
@@ -23,7 +26,14 @@ import {
   legacies,
 } from '@leyyo/legacy';
 import { LEGACY_SSH_CONFIG, LegacySsh, shellQuote, type LegacySshOptions } from '@leyyo/legacy-ssh';
-import { FAKE_PASSWORD, FAKE_USER, startFakeSshServer, type FakeSshServer } from './server.ts';
+import {
+  FAKE_PASSWORD,
+  FAKE_USER,
+  NO_STATUS,
+  startFakeSshServer,
+  type FakeSshServer,
+} from './server.ts';
+import { StalledProxy } from '../../base/test/stalled-proxy.ts';
 import { vitestKit } from '@leyyo/test/vitest';
 
 // The server suite runs when LEGACY_SSH_HOST is set (the ly-openssh container: localhost, port
@@ -39,6 +49,7 @@ function sshError(message: string, fields: Record<string, unknown>): Error {
 
 afterEach(() => {
   legacies.$testReset();
+  connections.$testReset();
 });
 
 /** What every SSH server must do, the fake one and the real one. */
@@ -257,6 +268,96 @@ describe('fake SSH server', () => {
       await ssh.close();
     });
 
+    test('[legacy-t271] a command whose connection drops or closes fails, never a result with half its output', async () => {
+      const ssh = LegacySsh.create('cut').configure(optionsOf()).attach();
+      await ssh.connect();
+      // In an object: an async function would wait for the promise itself.
+      const started = async (name: string): Promise<{ failed: Promise<unknown> }> => {
+        const failed = testTool.rejectionOf(ssh.exec(`echo part; touch ${name}; exec sleep 30`));
+        await vi.waitFor(() => {
+          assert.ok(existsSync(join(server.folder, name)));
+        });
+        await testTool.settle(50);
+        return { failed };
+      };
+      const dropped = await started('dropped');
+      server.drop();
+      const error = await dropped.failed;
+      assert.ok(error instanceof LegacyUnavailableError);
+      testMatch.like(error.params, { op: 'exec' });
+      await vi.waitFor(async () => {
+        assert.equal((await ssh.exec('echo again')).stdout, 'again\n');
+      });
+      const closed = await started('closed');
+      await ssh.close();
+      assert.ok((await closed.failed) instanceof LegacyUnavailableError);
+    });
+
+    test('[legacy-t275] a password prompt without a password stops the open; nothing empty is sent', async () => {
+      const ssh = LegacySsh.create('prompted')
+        .configure({ ...optionsOf(), password: undefined })
+        .native({ tryKeyboard: true })
+        .attach();
+      const before = server.answers.length;
+      const error = await testTool.rejectionOf(ssh.connect());
+      assert.ok(error instanceof DeveloperError);
+      assert.equal(error.code, 'leyyo.legacy.ssh.missing-password');
+      assert.equal(server.answers.length, before);
+      assert.equal(ssh.isConnected, false);
+      // An empty password given on purpose is an answer.
+      const empty = LegacySsh.create('empty')
+        .configure({ ...optionsOf(), password: '' })
+        .native({ tryKeyboard: true })
+        .attach();
+      assert.ok((await testTool.rejectionOf(empty.connect())) instanceof LegacyAuthenticationError);
+      testMatch.same(server.answers.slice(before), ['']);
+    });
+
+    test('[legacy-t276] a channel closed without an exit status fails the command, never a result without a code', async () => {
+      const ssh = LegacySsh.create('no-status').configure(optionsOf()).attach();
+      try {
+        await ssh.connect();
+        const error = await testTool.rejectionOf(ssh.exec(NO_STATUS));
+        assert.ok(error instanceof LegacyUnavailableError);
+        testMatch.like(error.params, { op: 'exec' });
+        assert.equal((await ssh.exec('echo ok')).stdout, 'ok\n');
+      } finally {
+        await ssh.close();
+      }
+    });
+
+    test('[legacy-t281] a server that never sends an exit status answers ping, and its commands do not mark the connection down', async () => {
+      const own = await startFakeSshServer(true);
+      const ssh = LegacySsh.create('statusless')
+        .configure({
+          ...optionsOf(),
+          port: own.port,
+          hostFingerprint: own.fingerprint,
+          eager: true,
+        })
+        .optional()
+        .attach();
+      const host = new LegacyHost();
+      try {
+        await host.connect();
+        const isUp = (): boolean | undefined => connections.find('legacy', 'statusless')?.isUp;
+        await ssh.ping();
+        assert.ok((await testTool.rejectionOf(ssh.exec('ls'))) instanceof LegacyUnavailableError);
+        assert.equal(isUp(), true);
+        own.drop();
+        await vi.waitFor(async () => {
+          await ssh.ping();
+        });
+        assert.equal(isUp(), true);
+        await own.stop();
+        assert.ok((await testTool.rejectionOf(ssh.exec('ls'))) instanceof LegacyUnavailableError);
+        assert.equal(isUp(), false);
+      } finally {
+        await host.close();
+        await own.stop();
+      }
+    });
+
     test('[legacy-t183] logs in with a private key', async () => {
       const ssh = LegacySsh.create('key')
         .configure({ ...optionsOf(), password: undefined, privateKey: server.userKey })
@@ -370,6 +471,36 @@ describe('fake SSH server', () => {
       await vi.waitFor(() => {
         assert.equal(server.connections, 0);
       });
+    });
+
+    test('[legacy-t252] an open given up at its deadline leaves the next connection alone when the server answers late', async () => {
+      const proxy = await StalledProxy.start(server.port);
+      const ssh = LegacySsh.create('given-up')
+        .configure({ ...optionsOf(), port: proxy.port })
+        .attach();
+      try {
+        const controller = new AbortController();
+        const opening = testTool.rejectionOf(ssh.connect(controller.signal));
+        await vi.waitFor(() => {
+          assert.equal(proxy.accepted, 1);
+        });
+        controller.abort();
+        assert.ok((await opening) instanceof LegacyUnavailableError);
+        await ssh.connect();
+        const native = ssh.native;
+        proxy.release();
+        await testTool.settle(200);
+        assert.equal((await ssh.exec('echo live')).stdout, 'live\n');
+        assert.equal(ssh.native, native);
+        // The one session is the live one, and it did not connect again.
+        assert.equal(proxy.accepted, 2);
+        await vi.waitFor(() => {
+          assert.equal(server.connections, 1);
+        });
+      } finally {
+        await ssh.close();
+        await proxy.stop();
+      }
     });
 
     test('[legacy-t194] an error of a ready connection is logged with the error; the next operation connects again', async () => {

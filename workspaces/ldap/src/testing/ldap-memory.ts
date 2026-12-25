@@ -131,7 +131,7 @@ export class LegacyLdapMemory extends LegacyLdap {
   /** Whether `password` is the `userPassword` of `dn`; an empty one and an unknown DN are `false`. */
   override authenticate(dn: string, password: string): Promise<boolean> {
     return this.run('authenticate', () => {
-      if (dn === '' || password === '') {
+      if (!dn || typeof password !== 'string' || password === '') {
         return Promise.resolve(false);
       }
       const values = this._valuesOf(this._entries.get(this._key(dn)), PASSWORD);

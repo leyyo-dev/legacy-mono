@@ -254,8 +254,9 @@ export class LegacySftp extends LegacySsh<LegacySftpOptions> implements LegacyFi
 
   /**
    * Writes a file: into a temporary name in the same folder, then renamed into place. Replacing
-   * a file uses `posix-rename@openssh.com` where the server has it (atomic); a server without it
-   * removes the old file first. With `canOverwrite: false` an existing file is refused, by a check
+   * a file uses `posix-rename@openssh.com` where the server has it (atomic); without it the old one
+   * is moved to `.{name}.{random}.bak` first, removed once the new one is in place and moved back
+   * when it cannot be. With `canOverwrite: false` an existing file is refused, by a check
    * and by the plain SFTP rename, which never replaces a file on OpenSSH. The folder must exist.
    * @throws {LegacyConflictError} for an existing file with `canOverwrite: false`.
    * @throws {LegacyNotFoundError} for a missing folder, and the other error classes of the package.
@@ -269,11 +270,8 @@ export class LegacySftp extends LegacySsh<LegacySftpOptions> implements LegacyFi
       if (!canOverwrite && (await this._lstat(sftp, file.remote)) !== undefined) {
         throw new LegacyConflictError({ connection: this.name, driver: this.tech, op: 'write' });
       }
-      const folder = posix.dirname(file.remote);
-      const temp = posix.join(
-        folder,
-        `.${posix.basename(file.remote)}.${randomUUID().slice(0, 8)}.tmp`,
-      );
+      const temp = this._besideOf(file.remote, 'tmp');
+      const state = { isTempKept: false };
       try {
         const source = body instanceof Readable ? body : Readable.from([Buffer.from(body)]);
         // A timed out write stops here: its stream is destroyed and the temporary file removed,
@@ -287,9 +285,11 @@ export class LegacySftp extends LegacySsh<LegacySftpOptions> implements LegacyFi
           signal,
         );
         signal.throwIfAborted();
-        await this._place(sftp, temp, file.remote, canOverwrite);
+        await this._place(sftp, temp, file.remote, canOverwrite, state);
       } catch (e) {
-        await this._discard(sftp, temp);
+        if (!state.isTempKept) {
+          await this._discard(sftp, temp);
+        }
         throw e;
       }
     });
@@ -396,8 +396,12 @@ export class LegacySftp extends LegacySsh<LegacySftpOptions> implements LegacyFi
    * Connects, opens the SFTP channel and checks the root: it exists and is a folder.
    * @throws {DeveloperError} `leyyo.legacy.sftp.invalid-root`.
    */
-  protected override async open(): Promise<Client> {
-    const client = await super.open();
+  protected override async open(signal?: AbortSignal): Promise<Client> {
+    const client = await super.open(signal);
+    const giveUp = (): void => {
+      client.destroy();
+    };
+    signal?.addEventListener('abort', giveUp, { once: true });
     try {
       const sftp = await this._channel(client);
       const root = this._root();
@@ -424,9 +428,17 @@ export class LegacySftp extends LegacySsh<LegacySftpOptions> implements LegacyFi
           );
         }
       }
+      signal?.throwIfAborted();
     } catch (e) {
-      await this.shut(client);
+      // An open given up closes its own client only: another one may run already.
+      if (signal?.aborted === true) {
+        client.destroy();
+      } else {
+        await this.shut(client);
+      }
       throw e;
+    } finally {
+      signal?.removeEventListener('abort', giveUp);
     }
     return client;
   }
@@ -456,6 +468,7 @@ export class LegacySftp extends LegacySsh<LegacySftpOptions> implements LegacyFi
 
   protected override reset(): void {
     this._sftp = undefined;
+    this._opening = undefined;
   }
 
   protected override errorClassOf(e: unknown): LegacyErrorClass | undefined {
@@ -495,7 +508,10 @@ export class LegacySftp extends LegacySsh<LegacySftpOptions> implements LegacyFi
     if (this._sftp !== undefined) {
       return this._sftp;
     }
-    this._opening ??= this._call<SFTPWrapper>((c) => native.sftp(c))
+    if (this._opening !== undefined) {
+      return this._opening;
+    }
+    const opening = this._call<SFTPWrapper>((c) => native.sftp(c))
       .then((sftp) => {
         this._closeWaiters.set(sftp, new Set());
         // A protocol error of ssh2 (a malformed packet) is emitted on the channel before ssh2
@@ -518,9 +534,12 @@ export class LegacySftp extends LegacySsh<LegacySftpOptions> implements LegacyFi
         return sftp;
       })
       .finally(() => {
-        this._opening = undefined;
+        if (this._opening === opening) {
+          this._opening = undefined;
+        }
       });
-    return this._opening;
+    this._opening = opening;
+    return opening;
   }
 
   /**
@@ -675,21 +694,28 @@ export class LegacySftp extends LegacySsh<LegacySftpOptions> implements LegacyFi
 
   /**
    * Moves the temporary file into place: atomic and overwriting with `posix-rename@openssh.com`,
-   * else the plain rename, which refuses an existing target.
+   * else the plain rename, which refuses an existing target: the old file is moved away for it. The
+   * old content is never removed before the new one is in place; when neither can take the name,
+   * both stay under their hidden names (`state.isTempKept`) and the log says which.
    */
   private async _place(
     sftp: SFTPWrapper,
     temp: string,
     remote: string,
     canOverwrite: boolean,
+    state: { isTempKept: boolean },
   ): Promise<void> {
     if (canOverwrite) {
       try {
-        await this._call<undefined>((c) => {
-          sftp.ext_openssh_rename(temp, remote, (e) => {
-            c(e, undefined);
-          });
-        });
+        await this._whileOpen(
+          sftp,
+          this._call<undefined>((c) => {
+            sftp.ext_openssh_rename(temp, remote, (e) => {
+              c(e, undefined);
+            });
+          }),
+          'write',
+        );
         return;
       } catch (e) {
         // ssh2 throws before sending when the server does not offer the extension.
@@ -697,27 +723,104 @@ export class LegacySftp extends LegacySsh<LegacySftpOptions> implements LegacyFi
           throw e;
         }
       }
-      await this._missing(
-        this._call<undefined>((c) => {
-          sftp.unlink(remote, (e) => {
-            c(e, undefined);
-          });
-        }),
-      );
+      // A folder in the way stays; the rename below refuses it as a conflict.
+      const entry = await this._whileOpen(sftp, this._lstat(sftp, remote), 'write');
+      if (entry !== undefined && !entry.isDirectory()) {
+        await this._swap(sftp, temp, remote, state);
+        return;
+      }
     }
     await this._rename(sftp, temp, remote, 'write');
+  }
+
+  /** A new hidden name in the folder of a file: `.{name}.{random}.{suffix}`. */
+  private _besideOf(remote: string, suffix: string): string {
+    return posix.join(
+      posix.dirname(remote),
+      `.${posix.basename(remote)}.${randomUUID().slice(0, 8)}.${suffix}`,
+    );
+  }
+
+  /** Replaces a file by two plain renames, with the old one moved back when the second fails. */
+  private async _swap(
+    sftp: SFTPWrapper,
+    temp: string,
+    remote: string,
+    state: { isTempKept: boolean },
+  ): Promise<void> {
+    const old = this._besideOf(remote, 'bak');
+    const names = { path: remote, old, new: temp };
+    // From here on a lost connection leaves it open which name holds what.
+    state.isTempKept = true;
+    try {
+      await this._rename(sftp, remote, old, 'write');
+    } catch (e) {
+      if (this._isMissing(e)) {
+        // Another writer moved it away first: the name is free, or taken again (a conflict).
+        state.isTempKept = false;
+        await this._rename(sftp, temp, remote, 'write');
+        return;
+      }
+      if (this._isAnswer(e) || e instanceof LegacyConflictError) {
+        state.isTempKept = false;
+      } else {
+        this._logApart(e, names);
+      }
+      throw e;
+    }
+    try {
+      await this._rename(sftp, temp, remote, 'write');
+    } catch (e) {
+      // With a conflict the name holds the file of another writer, newer than the old one.
+      let isReplaced = e instanceof LegacyConflictError;
+      let isBack = false;
+      if (!isReplaced) {
+        try {
+          await this._rename(sftp, old, remote, 'write');
+          isBack = true;
+        } catch (back) {
+          isReplaced = back instanceof LegacyConflictError;
+        }
+      }
+      state.isTempKept = !isBack && !isReplaced;
+      if (isReplaced) {
+        await this._discard(sftp, old);
+      } else if (!isBack) {
+        this._logApart(e, names);
+      }
+      throw e;
+    }
+    await this._discard(sftp, old);
+  }
+
+  /** Tells where the contents are when a file could not be replaced nor put back. */
+  private _logApart(e: unknown, names: { path: string; old: string; new: string }): void {
+    log.error('A file is not under its name: replacing it failed half way', e, {
+      connection: this.name,
+      ...names,
+      hint: 'The server refused, or the connection dropped, between two renames; `old` holds the content before the write, `new` the one written.',
+      fix: 'Rename `new` (or `old`) to `path` by hand, or write the file again and remove both.',
+    });
   }
 
   /** The plain SFTP rename; a `FAILURE` with an existing target is `LegacyConflictError`. */
   private async _rename(sftp: SFTPWrapper, from: string, to: string, op: string): Promise<void> {
     try {
-      await this._call<undefined>((c) => {
-        sftp.rename(from, to, (e) => {
-          c(e, undefined);
-        });
-      });
+      // On a closed channel ssh2 answers nothing: the rename fails when the channel does.
+      await this._whileOpen(
+        sftp,
+        this._call<undefined>((c) => {
+          sftp.rename(from, to, (e) => {
+            c(e, undefined);
+          });
+        }),
+        op,
+      );
     } catch (e) {
-      if (this._isFailure(e) && (await this._lstat(sftp, to)) !== undefined) {
+      if (
+        this._isFailure(e) &&
+        (await this._whileOpen(sftp, this._lstat(sftp, to), op)) !== undefined
+      ) {
         throw LegacyConflictError.from(e, { connection: this.name, driver: this.tech, op });
       }
       throw e;
@@ -788,13 +891,17 @@ export class LegacySftp extends LegacySsh<LegacySftpOptions> implements LegacyFi
   /**
    * A path of the caller: POSIX, relative to the root, without `..`; `''` (the root) only where
    * `canBeRoot`. The path comes with the call, so a wrong one is the caller's input, not a mistake
-   * of the code.
+   * of the code. A `..` between backslashes counts too: a Windows server reads them as separators.
    * @throws {LegacyRequestError} for an absolute path, a path with `..`, or the root where an item
    * is needed.
    */
   private _path(path: string, op: LegacyOperation, canBeRoot = false): FilePath {
     const parts = path.split('/').filter((i) => i !== '' && i !== '.');
-    if (path.startsWith('/') || parts.includes('..') || (!canBeRoot && parts.length === 0)) {
+    if (
+      path.startsWith('/') ||
+      path.split(/[\\/]/).includes('..') ||
+      (!canBeRoot && parts.length === 0)
+    ) {
       throw new LegacyRequestError({ connection: this.name, driver: this.tech, op, path });
     }
     const relative = parts.join('/');

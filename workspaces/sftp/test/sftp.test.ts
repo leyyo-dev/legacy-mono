@@ -23,6 +23,7 @@ import {
   startFakeSshServer,
   type FakeSshServer,
 } from '../../ssh/test/server.ts';
+import { StalledProxy } from '../../base/test/stalled-proxy.ts';
 import { vitestKit } from '@leyyo/test/vitest';
 
 // The server suite runs when LEGACY_SFTP_HOST is set (the ly-openssh container: localhost, port
@@ -232,6 +233,35 @@ describe('fake SFTP server', () => {
       await sftp.close();
     });
 
+    test('[legacy-t253] an open given up at its deadline leaves the next connection alone when the server answers late', async () => {
+      const proxy = await StalledProxy.start(server.port);
+      const sftp = LegacySftp.create('given-up')
+        .configure({ ...optionsOf('files'), port: proxy.port })
+        .attach();
+      try {
+        const controller = new AbortController();
+        const opening = testTool.rejectionOf(sftp.connect(controller.signal));
+        await vi.waitFor(() => {
+          assert.equal(proxy.accepted, 1);
+        });
+        controller.abort();
+        assert.ok((await opening) instanceof LegacyUnavailableError);
+        await sftp.connect();
+        proxy.release();
+        await testTool.settle(200);
+        await sftp.write('late.txt', 'live');
+        assert.equal(Buffer.from(await sftp.read('late.txt')).toString(), 'live');
+        await sftp.remove('late.txt');
+        assert.equal(proxy.accepted, 2);
+        await vi.waitFor(() => {
+          assert.equal(server.connections, 1);
+        });
+      } finally {
+        await sftp.close();
+        await proxy.stop();
+      }
+    });
+
     test('[legacy-t132] the root is an existing folder', async () => {
       const missing = LegacySftp.create('missing').configure(optionsOf('none')).attach();
       assert.equal(
@@ -244,6 +274,19 @@ describe('fake SFTP server', () => {
         await testTool.rejectionCodeOf(file.connect()),
         'leyyo.legacy.sftp.invalid-root',
       );
+    });
+
+    test('[legacy-t258] a .. between backslashes is refused too: a Windows server reads it as a folder', async () => {
+      const sftp = LegacySftp.create('windows').configure(optionsOf('files')).attach();
+      await sftp.connect();
+      for (const path of ['x\\..\\..\\secret.txt', '..\\secret.txt', 'a/..\\b', 'a\\../b']) {
+        await assert.rejects(async () => sftp.read(path), LegacyRequestError, path);
+        await assert.rejects(async () => sftp.write(path, 'x'), LegacyRequestError, path);
+      }
+      // A backslash is part of a name on a POSIX server: only the .. is refused.
+      await sftp.write('a\\b..txt', 'x');
+      await sftp.remove('a\\b..txt');
+      await sftp.close();
     });
 
     test('[legacy-t133] nothing runs before connect', async () => {
@@ -354,6 +397,109 @@ describe('fake SFTP server', () => {
       });
       await sftp.remove('race.txt');
       await sftp.close();
+    });
+
+    test('[legacy-t268] without posix-rename, a file that cannot be replaced keeps its content, and nothing else stays', async () => {
+      const sftp = LegacySftp.create('replace').configure(optionsOf('files')).attach();
+      await sftp.connect();
+      const folder = join(server.folder, 'files');
+      await sftp.write('keep.txt', 'old');
+      const channel = await sftp.$leyyo.channel();
+      const rename = channel.rename.bind(channel);
+      let isRefused = true;
+      const spy = vi.spyOn(channel, 'rename').mockImplementation((from, to, done) => {
+        if (isRefused && from.endsWith('.tmp')) {
+          done(Object.assign(new Error('Permission denied'), { code: 3 }));
+        } else {
+          rename(from, to, done);
+        }
+        return true;
+      });
+      const kept = async (): Promise<string[]> =>
+        (await readdir(folder)).filter((i) => i.includes('keep.txt'));
+      try {
+        assert.ok((await testTool.rejectionOf(sftp.write('keep.txt', 'new'))) instanceof Error);
+        testMatch.same(await kept(), ['keep.txt']);
+        assert.equal(await readFile(join(folder, 'keep.txt'), 'utf8'), 'old');
+        isRefused = false;
+        await sftp.write('keep.txt', 'new');
+        testMatch.same(await kept(), ['keep.txt']);
+        assert.equal(await readFile(join(folder, 'keep.txt'), 'utf8'), 'new');
+      } finally {
+        spy.mockRestore();
+        await sftp.remove('keep.txt');
+        await sftp.close();
+      }
+    });
+
+    test('[legacy-t278] a connection that drops between the two renames is told at once, with the names that hold the contents', async () => {
+      const own = await startFakeSshServer();
+      const folder = join(own.folder, 'files');
+      await mkdir(folder);
+      const sftp = LegacySftp.create('cut')
+        .configure({ ...optionsOf('files'), port: own.port, hostFingerprint: own.fingerprint })
+        .attach();
+      const error = vi.fn();
+      const loggers = Logger.prototype as unknown as Record<'error', unknown>;
+      try {
+        await sftp.connect();
+        await sftp.write('cut.txt', 'old');
+        const channel = await sftp.$leyyo.channel();
+        const rename = channel.rename.bind(channel);
+        vi.spyOn(channel, 'rename').mockImplementation((from, to, done) => {
+          if (from.endsWith('.tmp')) {
+            own.drop();
+          }
+          rename(from, to, done);
+          return true;
+        });
+        vi.spyOn(loggers, 'error', 'get').mockReturnValue(error);
+        const failed = await testTool.rejectionOf(sftp.write('cut.txt', 'new'));
+        assert.ok(failed instanceof LegacyUnavailableError);
+        assert.equal(error.mock.calls.length, 1);
+        const names = error.mock.calls[0]?.[2] as { old: string; new: string };
+        assert.ok(names.old.endsWith('.bak') && names.new.endsWith('.tmp'));
+        assert.equal((await readdir(folder)).length, 2);
+      } finally {
+        vi.restoreAllMocks();
+        await sftp.close();
+        await own.stop();
+      }
+    });
+
+    test('[legacy-t279] two overwrites at once end in one of the contents; the loser gets a conflict, never a missing file, and nothing else stays', async () => {
+      const [a, b] = ['a', 'b'].map((name) =>
+        LegacySftp.create(`both-${name}`).configure(optionsOf('files')).attach(),
+      ) as [LegacySftp, LegacySftp];
+      const failures: unknown[] = [];
+      try {
+        await Promise.all([a.connect(), b.connect()]);
+        for (let round = 0; round < 40; round++) {
+          await a.write('both.txt', 'old');
+          const ended = await Promise.allSettled([
+            a.write('both.txt', 'A'),
+            b.write('both.txt', 'B'),
+          ]);
+          for (const i of ended) {
+            if (i.status === 'rejected') {
+              failures.push(i.reason);
+            }
+          }
+          const now = await readFile(join(server.folder, 'files', 'both.txt'), 'utf8');
+          assert.ok(now === 'A' || now === 'B', now);
+        }
+        testMatch.same(
+          failures.filter((e) => !(e instanceof LegacyConflictError)),
+          [],
+        );
+        testMatch.same(
+          (await readdir(join(server.folder, 'files'))).filter((i) => i.includes('both.txt')),
+          ['both.txt'],
+        );
+      } finally {
+        await a.remove('both.txt');
+        await Promise.all([a.close(), b.close()]);
+      }
     });
 
     test('[legacy-t138] a temporary file left by a dropped connection is removed after the next connect', async () => {

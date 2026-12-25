@@ -92,6 +92,48 @@ describe('IMAP without a server', () => {
     assert.throws(() => db.native, DeveloperError);
   });
 
+  test('[legacy-t254] a client given up at the deadline of the open is closed and never replaces the live one', async () => {
+    const gate = Promise.withResolvers<undefined>();
+    const flows: unknown[] = [];
+    vi.spyOn(imapflow.ImapFlow.prototype, 'connect').mockImplementation(async function (
+      this: InstanceType<typeof imapflow.ImapFlow>,
+    ) {
+      flows.push(this);
+      if (flows.length === 1) {
+        await gate.promise;
+      }
+      this.usable = true;
+    });
+    vi.spyOn(imapflow.ImapFlow.prototype, 'list').mockResolvedValue([]);
+    const closed: unknown[] = [];
+    vi.spyOn(imapflow.ImapFlow.prototype, 'close').mockImplementation(function (this: unknown) {
+      closed.push(this);
+    });
+    vi.spyOn(imapflow.ImapFlow.prototype, 'logout').mockImplementation(function (this: unknown) {
+      closed.push(this);
+      return Promise.resolve();
+    });
+    const db = LegacyImap.create('given-up').configure(offline).attach();
+    const controller = new AbortController();
+    const opening = testTool.rejectionOf(db.connect(controller.signal));
+    await vi.waitFor(() => {
+      assert.equal(flows.length, 1);
+    });
+    controller.abort();
+    assert.ok((await opening) instanceof LegacyUnavailableError);
+    await db.connect();
+    gate.resolve(undefined);
+    await vi.waitFor(() => {
+      assert.ok(closed.includes(flows[0]));
+    });
+    await testTool.settle(10);
+    assert.equal(db.native, flows[1]);
+    assert.ok(!closed.includes(flows[1]));
+    await db.mailboxes();
+    assert.equal(flows.length, 2, 'the live client is still in use');
+    await db.close();
+  });
+
   test('[legacy-t78] maps the errors of imapflow by their code, response code and status', () => {
     const db = LegacyImap.create('errors').configure(offline).attach();
     const error = (fields: Record<string, unknown>): Error =>

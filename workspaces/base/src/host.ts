@@ -97,7 +97,7 @@ export class LegacyHost {
     return {
       area: 'legacy',
       name: connection.name,
-      open: () => connection.connect(),
+      open: (signal?: AbortSignal) => connection.connect(signal),
       probe: () => connections.probe(connection),
       unavailable: () =>
         new LegacyUnavailableError({

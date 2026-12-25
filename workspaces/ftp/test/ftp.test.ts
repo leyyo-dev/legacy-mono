@@ -9,6 +9,7 @@ import {
   connections,
   DeveloperError,
   envSource,
+  Logger,
   ServiceUnavailableError,
   transportPolicy,
 } from '@leyyo/core';
@@ -302,6 +303,185 @@ describe('FTP without a server', () => {
       assert.throws(call, LegacyRequestError);
     }
     await assert.rejects(ftp.list('a'), LegacyUnavailableError);
+  });
+
+  test('[legacy-t255] a client given up at the deadline of the open is closed and never moves the root of the live one', async () => {
+    const proto = basicFtp.Client.prototype;
+    const gate = Promise.withResolvers<undefined>();
+    const clients: unknown[] = [];
+    vi.spyOn(proto, 'access').mockImplementation(async function (this: unknown) {
+      clients.push(this);
+      if (clients.length === 1) {
+        await gate.promise;
+      }
+      return { code: 230, message: 'in' };
+    });
+    vi.spyOn(proto, 'pwd').mockImplementation(function (this: unknown) {
+      return Promise.resolve(this === clients[0] ? '/late' : '/live');
+    });
+    const close = vi.spyOn(proto, 'close').mockImplementation(() => undefined);
+    vi.spyOn(proto, 'closed', 'get').mockReturnValue(false);
+    const remove = vi.spyOn(proto, 'remove').mockResolvedValue({ code: 250, message: 'removed' });
+    const ftp = LegacyFtp.create('given-up').configure({ host: 'localhost' }).attach();
+    try {
+      const controller = new AbortController();
+      const opening = testTool.rejectionOf(ftp.connect(controller.signal));
+      await vi.waitFor(() => {
+        assert.equal(clients.length, 1);
+      });
+      controller.abort();
+      assert.ok((await opening) instanceof LegacyUnavailableError);
+      await ftp.connect();
+      gate.resolve(undefined);
+      await testTool.settle(10);
+      assert.ok(close.mock.contexts.includes(clients[0]));
+      await ftp.remove('a.txt');
+      assert.equal(remove.mock.calls[0]?.[0], '/live/a.txt');
+    } finally {
+      await ftp.close();
+      vi.restoreAllMocks();
+    }
+  });
+
+  describe('replacing a file on a server that refuses a rename onto it', () => {
+    /** A refused reply of the server. */
+    const refusal = (code: number): Error =>
+      new basicFtp.FTPError({ code, message: `${String(code)} refused` });
+
+    /**
+     * A server in memory with `a.txt`; `refuse` says which renames it refuses (or drops the
+     * connection on, with an error of its own).
+     */
+    const serve = (
+      refuse: (from: string, to: string, files: ReadonlyMap<string, string>) => Error | undefined,
+    ): Map<string, string> => {
+      const files = new Map([['/a.txt', 'old']]);
+      const proto = basicFtp.Client.prototype;
+      const done = { code: 250, message: 'done' };
+      vi.spyOn(proto, 'access').mockResolvedValue({ code: 230, message: 'in' });
+      vi.spyOn(proto, 'pwd').mockResolvedValue('/');
+      vi.spyOn(proto, 'closed', 'get').mockReturnValue(false);
+      vi.spyOn(proto, 'lastMod').mockResolvedValue(new Date(0));
+      vi.spyOn(proto, 'size').mockImplementation((path) => {
+        const body = files.get(path);
+        return body === undefined ? Promise.reject(refusal(550)) : Promise.resolve(body.length);
+      });
+      vi.spyOn(proto, 'uploadFrom').mockImplementation(async (source, path) => {
+        files.set(path, await text(source as Readable));
+        return done;
+      });
+      vi.spyOn(proto, 'remove').mockImplementation((path) => {
+        files.delete(path);
+        return Promise.resolve(done);
+      });
+      vi.spyOn(proto, 'rename').mockImplementation((from, to) => {
+        const error = refuse(from, to, files);
+        if (error !== undefined) {
+          return Promise.reject(error);
+        }
+        files.set(to, files.get(from) ?? '');
+        files.delete(from);
+        return Promise.resolve(done);
+      });
+      return files;
+    };
+
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+
+    const open = async (): Promise<LegacyFtp> => {
+      const ftp = LegacyFtp.create('replace').configure({ host: 'localhost' }).attach();
+      await ftp.connect();
+      return ftp;
+    };
+
+    test('[legacy-t265] without the right to rename onto or away from a name, the old file stays and only the temporary one goes', async () => {
+      const files = serve(() => refusal(550));
+      const ftp = await open();
+      assert.ok((await testTool.rejectionOf(ftp.write('a.txt', 'new'))) instanceof Error);
+      testMatch.same([...files], [['/a.txt', 'old']]);
+      await ftp.close();
+    });
+
+    test('[legacy-t266] the old file is moved away, and back when the new one cannot take its place', async () => {
+      let isRefused = true;
+      const files = serve((from, to, all) =>
+        all.has(to) || (isRefused && from.endsWith('.part')) ? refusal(550) : undefined,
+      );
+      const ftp = await open();
+      assert.ok((await testTool.rejectionOf(ftp.write('a.txt', 'new'))) instanceof Error);
+      testMatch.same([...files], [['/a.txt', 'old']]);
+      isRefused = false;
+      await ftp.write('a.txt', 'new');
+      testMatch.same([...files], [['/a.txt', 'new']]);
+      await ftp.close();
+    });
+
+    test('[legacy-t280] another writer replacing the same file at once: the write goes on or is a conflict, never a missing file', async () => {
+      // The other writer moved the old file away before this one could.
+      let files = serve((from, to, all) => {
+        if (from === '/a.txt') {
+          files.delete('/a.txt');
+        }
+        return all.has(to) || !all.has(from) ? refusal(550) : undefined;
+      });
+      const ftp = await open();
+      await ftp.write('a.txt', 'new');
+      testMatch.same([...files], [['/a.txt', 'new']]);
+      const isTaken = (to: string): Error | undefined => (files.has(to) ? refusal(550) : undefined);
+      for (const refuse of [
+        // It put its own file in place before this one moved the old one away ...
+        (from: string, to: string): Error | undefined => {
+          if (from === '/a.txt') {
+            files.set('/a.txt', 'theirs');
+            return refusal(550);
+          }
+          return isTaken(to);
+        },
+        // ... or right after.
+        (from: string, to: string): Error | undefined => {
+          if (from.endsWith('.part') && !files.has('/a.txt')) {
+            files.set('/a.txt', 'theirs');
+          }
+          return isTaken(to);
+        },
+      ]) {
+        files = serve(refuse);
+        const error = await testTool.rejectionOf(ftp.write('a.txt', 'new'));
+        assert.ok(error instanceof LegacyConflictError);
+        testMatch.same([...files], [['/a.txt', 'theirs']]);
+      }
+      await ftp.close();
+    });
+
+    test('[legacy-t267] when neither can take the name, both contents stay and the log says where', async () => {
+      const error = vi.fn();
+      const loggers = Logger.prototype as unknown as Record<'error', unknown>;
+      vi.spyOn(loggers, 'error', 'get').mockReturnValue(error);
+      const files = serve((_from, to, all) =>
+        all.has(to) || !to.endsWith('.bak') ? refusal(550) : undefined,
+      );
+      const ftp = await open();
+      assert.ok((await testTool.rejectionOf(ftp.write('a.txt', 'new'))) instanceof Error);
+      const names = [...files.keys()];
+      const old = names.find((n) => n.endsWith('.bak'));
+      const fresh = names.find((n) => n.endsWith('.part'));
+      testMatch.same([files.get(old ?? ''), files.get(fresh ?? '')], ['old', 'new']);
+      assert.equal(error.mock.calls.length, 1);
+      testMatch.like(error.mock.calls[0]?.[2], { path: '/a.txt', old, new: fresh });
+      await ftp.close();
+    });
+  });
+
+  test('[legacy-t257] a .. between backslashes is refused too: a Windows server reads it as a folder', async () => {
+    const ftp = LegacyFtp.create('windows').configure({ host: 'localhost' }).attach();
+    for (const path of ['x\\..\\..\\secret.txt', '..\\secret.txt', 'a/..\\b', 'a\\../b', 'a\\..']) {
+      assert.throws(() => ftp.read(path), LegacyRequestError, path);
+      assert.throws(() => ftp.remove(path), LegacyRequestError, path);
+    }
+    // A backslash is part of a name on a POSIX server: only the .. is refused.
+    await assert.rejects(ftp.read('a\\b..txt'), LegacyUnavailableError);
   });
 
   test('[legacy-t62] maps FTP replies, socket errors and dropped connections', () => {

@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.37 (2026-12-25)
+
+legacy: ftp, sftp, ssh, ldap, imap and soap hold on cut connections and time limits
+
 ## 2.0.34 (2026-12-23)
 
 a source attached after the start is opened, health-checked and closed (record-39)

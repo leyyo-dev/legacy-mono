@@ -64,7 +64,7 @@ export interface LegacySshExecResult {
   readonly stdout: string;
   /** Its standard error, as UTF-8 text. */
   readonly stderr: string;
-  /** Its exit code; `null` when it ended by a signal or the server sent none. */
+  /** Its exit code; `null` when it ended by a signal. */
   readonly code: number | null;
   /** The signal that ended it, named like Node.js names them (`SIGTERM`, `SIGKILL`), when one did. */
   readonly signal?: string | undefined;
@@ -147,6 +147,8 @@ export class LegacySsh<O extends LegacySshOptions = LegacySshOptions> extends Le
   Client,
   O
 > {
+  /** The client of the last open; one an aborted open left behind changes no state. */
+  private _live: Client | undefined;
   private _isReady = false;
   private _isClosing = false;
   private _connecting: Promise<void> | undefined;
@@ -196,21 +198,29 @@ export class LegacySsh<O extends LegacySshOptions = LegacySshOptions> extends Le
    * `leyyo.core.transport.refused` for `isHostKeyUnchecked` off loopback without an exception,
    * `leyyo.core.transport.no-reason` for an exception without a reason in `staging` or `production`.
    */
-  protected async open(): Promise<Client> {
+  protected async open(signal?: AbortSignal): Promise<Client> {
     this._isClosing = false;
     this._config = undefined;
     // The library loads with the first open, so importing the driver loads nothing.
     const { Client } = await ssh2Library.load();
+    signal?.throwIfAborted();
     const client = new Client();
+    // Nothing of an earlier client counts, also of one that is still closing.
+    this._live = client;
+    this._isReady = false;
+    this.reset();
     // An error comes with a close, and the close handler reports the drop. A connect reports its
     // own error, so only an error of a ready connection is logged here (with the error itself,
     // which the drop warning cannot give); a close of ours is no failure.
     client.on('error', (e: unknown) => {
-      if (this._isReady && !this._isClosing) {
+      if (this._isLive(client) && this._isReady && !this._isClosing) {
         log.warn('The SSH connection failed', e, { connection: this.name, driver: this.tech });
       }
     });
     client.on('close', () => {
+      if (!this._isLive(client)) {
+        return;
+      }
       const wasReady = this._isReady;
       this._isReady = false;
       this.reset();
@@ -224,26 +234,68 @@ export class LegacySsh<O extends LegacySshOptions = LegacySshOptions> extends Le
     // A connect that a close overtook (a reconnect still on its way, which the close could not
     // stop) ends as soon as it is ready, so no session stays open after close.
     client.on('ready', () => {
-      if (this._isClosing) {
+      if (!this._isLive(client)) {
+        client.end();
+      } else if (this._isClosing) {
         this._isReady = false;
         client.end();
       }
     });
     client.on('keyboard-interactive', (_name, _text, _lang, prompts, finish) => {
-      const { password } = this.resolved();
+      const { password } = this._connectConfig();
+      if (password === undefined && prompts.length > 0) {
+        // Ends the connect with this error; an empty answer would only look like a wrong password.
+        client.emit('error', this._missingPassword());
+        return;
+      }
       finish(prompts.map(() => password ?? ''));
     });
+    const giveUp = (): void => {
+      if (this._isLive(client)) {
+        this._live = undefined;
+        this._isReady = false;
+        this.reset();
+      }
+      this._destroy(client);
+    };
+    signal?.addEventListener('abort', giveUp, { once: true });
     try {
       await this._connect(client);
     } catch (e) {
-      this._isClosing = true;
+      if (this._isLive(client)) {
+        this._isClosing = true;
+      }
       client.end();
       throw e;
+    } finally {
+      signal?.removeEventListener('abort', giveUp);
     }
     return client;
   }
 
+  private _missingPassword(): DeveloperError {
+    return new DeveloperError(
+      'leyyo.legacy.ssh.missing-password',
+      'The SSH server asks for a password and the connection has none',
+      {
+        connection: this.name,
+        driver: this.tech,
+        hint: 'tryKeyboard of .native(...) lets the server ask (keyboard-interactive), and the driver answers with the password of the connection.',
+        fix: 'Set password (LEGACY_SSH_PASSWORD; an empty one only as an option in code), or take tryKeyboard out and log in with privateKey.',
+      },
+    );
+  }
+
+  /** Whether `client` is the connection's own, not one an aborted open left behind. */
+  private _isLive(client: Client): boolean {
+    return this._live === client;
+  }
+
   protected async shut(native: Client): Promise<void> {
+    if (!this._isLive(native)) {
+      this._destroy(native);
+      return;
+    }
     this._isClosing = true;
     if (!this._isReady) {
       native.destroy();
@@ -267,10 +319,19 @@ export class LegacySsh<O extends LegacySshOptions = LegacySshOptions> extends Le
     });
   }
 
-  /** `ping` runs `true` on the server: it proves the connection carries a command. */
+  /**
+   * `ping` runs `true` on the server: it proves the connection carries a command, also on a server
+   * that never sends an exit status.
+   */
   protected async check(native: Client): Promise<void> {
     await this.ready(native);
-    await this._exec(native, 'true', {}, 'ping');
+    try {
+      await this._exec(native, 'true', {}, 'ping');
+    } catch (e) {
+      if (!this.leavesUp(e)) {
+        throw e;
+      }
+    }
   }
 
   protected errorClassOf(e: unknown): LegacyErrorClass | undefined {
@@ -373,7 +434,7 @@ export class LegacySsh<O extends LegacySshOptions = LegacySshOptions> extends Le
       const onReady = (): void => {
         client.off('error', onError);
         client.off('close', onClose);
-        if (this._isClosing) {
+        if (this._isClosing || !this._isLive(client)) {
           reject(
             new LegacyUnavailableError({ connection: this.name, driver: this.tech, op: 'connect' }),
           );
@@ -583,6 +644,23 @@ export class LegacySsh<O extends LegacySshOptions = LegacySshOptions> extends Le
           reject(error);
         });
         opened.on('close', () => {
+          // No exit status and no signal, whether the connection dropped or the server closed the
+          // channel alone: nobody knows how the command ended.
+          if (code === null && signal === undefined) {
+            const error = new LegacyUnavailableError({
+              connection: this.name,
+              driver: this.tech,
+              op,
+            });
+            // The channels of a dropped connection close with it: looked at after its own events.
+            setImmediate(() => {
+              if (this._isLive(native) && this._isReady && !this._isClosing) {
+                this.keepUp(error);
+              }
+              reject(error);
+            });
+            return;
+          }
           resolve({
             stdout: Buffer.concat(stdout).toString('utf8'),
             stderr: Buffer.concat(stderr).toString('utf8'),

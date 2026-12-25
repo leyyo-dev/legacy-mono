@@ -22,6 +22,7 @@ import {
 } from '@leyyo/legacy';
 import { LEGACY_LDAP_CONFIG, LegacyLdap, type LegacyLdapOptions } from '@leyyo/legacy-ldap';
 import { ldapts } from '@leyyo/legacy-ldap/sdk';
+import { CERT, StartTlsServer } from './start-tls-server.ts';
 import { vitestKit } from '@leyyo/test/vitest';
 
 // The server tests run when LEGACY_LDAP_URL is set (ly-ldap, lldap: ldap://127.0.0.1:33890), with
@@ -133,6 +134,186 @@ describe('LDAP without a server', () => {
     assert.equal(await db.authenticate('', 'secret'), false);
     assert.equal(bind.mock.calls.length, 0);
     await db.close();
+  });
+
+  test('[legacy-t260] a password that is missing at runtime is false without asking the server', async () => {
+    const db = LegacyLdap.create('missing').configure(offline).attach();
+    await db.connect();
+    const bind = vi.spyOn(ldapts.Client.prototype, 'bind').mockResolvedValue();
+    const dn = 'uid=a,dc=example,dc=com';
+    // A body nobody checked: no field, null, a number.
+    for (const password of [undefined, null, 0, {}]) {
+      assert.equal(await db.authenticate(dn, password as never), false);
+    }
+    assert.equal(await db.authenticate(undefined as never, 'secret'), false);
+    assert.equal(bind.mock.calls.length, 0);
+    await db.close();
+  });
+
+  test('[legacy-t261] a bindDn without a password stops the open instead of binding anonymously', async () => {
+    const bind = vi.spyOn(ldapts.Client.prototype, 'bind').mockResolvedValue();
+    for (const password of [undefined, '']) {
+      const db = LegacyLdap.create(password === undefined ? 'no-password' : 'empty-password')
+        .configure({ ...offline, bindDn: 'cn=svc,dc=example,dc=com', password })
+        .attach();
+      const error = await testTool.rejectionOf(db.connect());
+      assert.ok(error instanceof DeveloperError);
+      assert.equal(error.code, 'leyyo.legacy.ldap.missing-password');
+      assert.equal(db.isConnected, false);
+    }
+    assert.equal(bind.mock.calls.length, 0);
+  });
+
+  test('[legacy-t264] the CA of .native(...) goes to StartTLS; the ldap:// connection itself starts plain', async () => {
+    const server = await StartTlsServer.start();
+    const db = LegacyLdap.create('private-ca')
+      .configure({ url: server.url, startTls: true, connectTimeoutMs: 500, timeoutMs: 500 })
+      .native({ tlsOptions: { ca: CERT } })
+      .attach();
+    try {
+      await db.connect();
+      testMatch.same(server.operations, [0x77]);
+    } finally {
+      await db.close();
+      await server.stop();
+    }
+  });
+
+  test('[legacy-t273] a server that takes StartTLS and never shakes hands ends the open and the login at connectTimeoutMs', async () => {
+    const server = await StartTlsServer.start();
+    server.isDeaf = true;
+    const db = LegacyLdap.create('deaf')
+      .configure({ url: server.url, startTls: true, connectTimeoutMs: 200, timeoutMs: 400 })
+      .native({ tlsOptions: { ca: CERT } })
+      .attach();
+    try {
+      const startedAt = Date.now();
+      assert.ok((await testTool.rejectionOf(db.connect())) instanceof LegacyUnavailableError);
+      assert.ok(Date.now() - startedAt < 1_000);
+      await vi.waitFor(() => {
+        assert.equal(server.connections, 0);
+      });
+      server.isDeaf = false;
+      await db.connect();
+      server.isDeaf = true;
+      const login = await testTool.rejectionOf(db.authenticate('cn=ali', 'p'));
+      assert.ok(login instanceof LegacyUnavailableError);
+    } finally {
+      await db.close();
+      await server.stop();
+    }
+  });
+
+  test('[legacy-t263] an idle StartTLS connection the server closed is made again, with StartTLS and the bind', async () => {
+    const server = await StartTlsServer.start();
+    const db = LegacyLdap.create('idle')
+      .configure({
+        url: server.url,
+        startTls: true,
+        bindDn: 'cn=svc',
+        password: 'p',
+        baseDn: 'dc=example,dc=com',
+        timeoutMs: 1500,
+      })
+      .native({ tlsOptions: { ca: CERT } })
+      .attach();
+    try {
+      await db.connect();
+      testMatch.same(await db.search('(uid=a)'), []);
+      server.drop();
+      await vi.waitFor(() => {
+        assert.equal(server.connections, 0);
+      });
+      await testTool.settle(20);
+      assert.equal(db.native.isConnected, false);
+      server.operations.length = 0;
+      testMatch.same(await db.search('(uid=a)'), []);
+      // StartTLS, then the bind, then the search.
+      testMatch.same(server.operations, [0x77, 0x60, 0x63]);
+      // An operation on its way when the connection drops fails at once, not after timeoutMs.
+      server.isSilent = true;
+      const pending = testTool.rejectionOf(db.search('(uid=a)'));
+      await vi.waitFor(() => {
+        assert.equal(server.operations.length, 4);
+      });
+      server.drop();
+      assert.ok((await pending) instanceof LegacyUnavailableError);
+    } finally {
+      // On a dead socket the unbind waits for its timeout, which would hide the assertion.
+      await db.close().catch(() => undefined);
+      await server.stop();
+    }
+  });
+
+  test('[legacy-t269] while the connection is made again, every operation waits for StartTLS and the bind', async () => {
+    const server = await StartTlsServer.start();
+    const db = LegacyLdap.create('again')
+      .configure({
+        url: server.url,
+        startTls: true,
+        bindDn: 'cn=svc',
+        password: 'p',
+        baseDn: 'dc=example,dc=com',
+        timeoutMs: 1500,
+      })
+      .native({ tlsOptions: { ca: CERT } })
+      .attach();
+    try {
+      await db.connect();
+      server.drop();
+      await vi.waitFor(() => {
+        assert.equal(db.native.isConnected, false);
+      });
+      server.operations.length = 0;
+      const first = testTool.rejectionOf(db.search('(uid=a)'));
+      // The TCP connection is up, StartTLS and the bind are still on their way.
+      await vi.waitFor(
+        () => {
+          assert.equal(db.native.isConnected, true);
+        },
+        { interval: 0 },
+      );
+      const second = testTool.rejectionOf(db.search('(uid=b)'));
+      await Promise.all([first, second]);
+      testMatch.same(server.operations, [0x77, 0x60, 0x63, 0x63]);
+    } finally {
+      await db.close().catch(() => undefined);
+      await server.stop();
+    }
+  });
+
+  test('[legacy-t270] a connection whose bind failed is not used: the next operation starts over', async () => {
+    const server = await StartTlsServer.start();
+    const db = LegacyLdap.create('unbound')
+      .configure({
+        url: server.url,
+        startTls: true,
+        bindDn: 'cn=svc',
+        password: 'p',
+        baseDn: 'dc=example,dc=com',
+        timeoutMs: 1500,
+      })
+      .native({ tlsOptions: { ca: CERT } })
+      .attach();
+    try {
+      await db.connect();
+      server.drop();
+      await vi.waitFor(() => {
+        assert.equal(db.native.isConnected, false);
+      });
+      const bind = vi
+        .spyOn(db.native, 'bind')
+        .mockRejectedValueOnce(new ldapts.BusyError('the directory is busy'));
+      assert.notEqual(await testTool.rejectionOf(db.search('(uid=a)')), undefined);
+      server.operations.length = 0;
+      testMatch.same(await db.search('(uid=a)'), []);
+      assert.equal(bind.mock.calls.length, 2);
+      // The unbind of the connection given up, then a new one from the start.
+      testMatch.same(server.operations, [0x42, 0x77, 0x60, 0x63]);
+    } finally {
+      await db.close().catch(() => undefined);
+      await server.stop();
+    }
   });
 
   test('[legacy-t104] add, modify, delete and compare call ldapts with the values given (mocked client)', async () => {

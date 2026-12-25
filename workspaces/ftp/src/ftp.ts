@@ -242,9 +242,10 @@ export class LegacyFtp extends LegacyBase<Client, LegacyFtpOptions> implements L
 
   /**
    * Writes a file: uploads it into a temporary name in its folder (`.{name}.{random}.part`) and
-   * renames it into place, so readers never see half a file. A server that refuses to rename onto
-   * an existing file gets the old file removed first. With `canOverwrite: false` an existing file
-   * is a `LegacyConflictError`; the check runs before the upload, so it is not atomic.
+   * renames it into place, so readers never see half a file. On a server that refuses to rename onto
+   * an existing file the old one is moved to `.{name}.{random}.bak` first, removed once the new one
+   * is in place and moved back when it cannot be. With `canOverwrite: false` an existing file is a
+   * `LegacyConflictError`; the check runs before the upload, so it is not atomic.
    * @throws {LegacyConflictError}, {LegacyNotFoundError} when the folder does not exist, and the
    * other error classes.
    */
@@ -255,12 +256,15 @@ export class LegacyFtp extends LegacyBase<Client, LegacyFtpOptions> implements L
       if (!canOverwrite && (await this._stat(client, rel)) !== undefined) {
         throw new LegacyConflictError({ connection: this.name, driver: this.tech, op: 'write' });
       }
-      const slash = rel.lastIndexOf('/');
-      const temp = `${rel.slice(0, slash + 1)}.${rel.slice(slash + 1)}.${randomUUID().slice(0, 8)}.part`;
+      const temp = this._besideOf(rel, 'part');
+      const state = { isTempKept: false };
       try {
         await client.uploadFrom(this._readable(body), this._absolute(temp));
-        await this._replace(client, temp, rel, canOverwrite);
+        await this._replace(client, temp, rel, canOverwrite, state);
       } catch (e) {
+        if (state.isTempKept) {
+          throw e;
+        }
         if (client.closed) {
           this._leave(this._absolute(temp));
           throw e;
@@ -396,7 +400,7 @@ export class LegacyFtp extends LegacyBase<Client, LegacyFtpOptions> implements L
    * `staging` or `production`.
    * @throws {LegacyNotFoundError} when the root does not exist, and the other error classes.
    */
-  protected async open(): Promise<Client> {
+  protected async open(signal?: AbortSignal): Promise<Client> {
     const options = this.resolved();
     const { timeoutMs } = options;
     const { secureOptions, ...clientOptions } = this._library;
@@ -409,11 +413,17 @@ export class LegacyFtp extends LegacyBase<Client, LegacyFtpOptions> implements L
     // The library loads with the first open, so importing the driver loads nothing.
     const { Client } = await basicFtpLibrary.load();
     const client = new Client(timeoutMs, clientOptions);
+    const giveUp = (): void => {
+      client.close();
+    };
+    signal?.addEventListener('abort', giveUp, { once: true });
     try {
-      await this._login(client);
+      await this._login(client, signal);
     } catch (e) {
       client.close();
       throw e;
+    } finally {
+      signal?.removeEventListener('abort', giveUp);
     }
     return client;
   }
@@ -458,9 +468,9 @@ export class LegacyFtp extends LegacyBase<Client, LegacyFtpOptions> implements L
    * Connects the client (again, after a drop), logs in and finds the absolute path of the root.
    * `connectTimeoutMs` limits the connect and the login.
    */
-  private async _login(client: Client): Promise<void> {
+  private async _login(client: Client, signal?: AbortSignal): Promise<void> {
     try {
-      await this._access(client);
+      await this._access(client, signal);
     } catch (e) {
       // A server that leaves the connect or the login without an answer cannot be reached.
       if (e instanceof Error && e.message.startsWith(TIMEOUT)) {
@@ -512,7 +522,7 @@ export class LegacyFtp extends LegacyBase<Client, LegacyFtpOptions> implements L
   }
 
   /** Connects the client, logs in and finds the absolute path of the root (`_login`). */
-  private async _access(client: Client): Promise<void> {
+  private async _access(client: Client, signal: AbortSignal | undefined): Promise<void> {
     const options = this.resolved();
     const { host, port, user, password, root, connectTimeoutMs } = options;
     const mode = this._securityOf(options);
@@ -530,7 +540,10 @@ export class LegacyFtp extends LegacyBase<Client, LegacyFtpOptions> implements L
     if (root !== undefined && root !== '') {
       await client.cd(root);
     }
-    this._root = await client.pwd();
+    const absolute = await client.pwd();
+    // An open given up keeps no state: another one may run already.
+    signal?.throwIfAborted();
+    this._root = absolute;
   }
 
   /** Waits for the login, closing the client when it takes longer than `ms`. */
@@ -683,12 +696,23 @@ export class LegacyFtp extends LegacyBase<Client, LegacyFtpOptions> implements L
     }
   }
 
-  /** Renames the uploaded temporary file onto its name. */
+  /** A new hidden name in the folder of a file: `.{name}.{random}.{suffix}`. */
+  private _besideOf(rel: string, suffix: string): string {
+    const slash = rel.lastIndexOf('/');
+    return `${rel.slice(0, slash + 1)}.${rel.slice(slash + 1)}.${randomUUID().slice(0, 8)}.${suffix}`;
+  }
+
+  /**
+   * Renames the uploaded temporary file onto its name. The old content is never removed before the
+   * new one is in place; when neither can take the name, both stay under their hidden names
+   * (`state.isTempKept`) and the log says which.
+   */
   private async _replace(
     client: Client,
     temp: string,
     rel: string,
     canOverwrite: boolean,
+    state: { isTempKept: boolean },
   ): Promise<void> {
     try {
       await client.rename(this._absolute(temp), this._absolute(rel));
@@ -698,12 +722,92 @@ export class LegacyFtp extends LegacyBase<Client, LegacyFtpOptions> implements L
         throw e;
       }
       const entry = await this._stat(client, rel);
-      if (entry?.type !== 'file') {
+      if (entry === undefined) {
+        // Another writer replaces the file and has moved the old one away.
+        await this._put(client, temp, rel);
+        return;
+      }
+      if (entry.type !== 'file') {
         throw e;
       }
-      await client.remove(this._absolute(rel));
-      await client.rename(this._absolute(temp), this._absolute(rel));
+      const from = this._absolute(temp);
+      const to = this._absolute(rel);
+      const old = this._absolute(this._besideOf(rel, 'bak'));
+      // From here on a lost connection leaves it open which name holds what.
+      state.isTempKept = true;
+      try {
+        await client.rename(to, old);
+      } catch (moving) {
+        if (client.closed) {
+          this._logApart(moving, { path: to, old, new: from });
+          throw moving;
+        }
+        state.isTempKept = false;
+        if (!this._isCode(moving, 550, 553)) {
+          throw moving;
+        }
+        // Another writer moved it away first, or this login may not: the name is free or taken.
+        await this._put(client, temp, rel);
+        return;
+      }
+      try {
+        await this._put(client, temp, rel);
+      } catch (placing) {
+        // With a conflict the name holds the file of another writer, newer than the old one.
+        const isReplaced = placing instanceof LegacyConflictError;
+        try {
+          await (isReplaced ? this._removeOld(client, old) : client.rename(old, to));
+          state.isTempKept = false;
+        } catch {
+          this._logApart(placing, { path: to, old, new: from });
+        }
+        throw placing;
+      }
+      await this._removeOld(client, old);
     }
+  }
+
+  /**
+   * Renames the uploaded file onto a name that should be free.
+   * @throws {LegacyConflictError} when the server refuses it and a file has the name.
+   */
+  private async _put(client: Client, temp: string, rel: string): Promise<void> {
+    try {
+      await client.rename(this._absolute(temp), this._absolute(rel));
+    } catch (e) {
+      if (this._isCode(e, 550, 553) && (await this._stat(client, rel))?.type === 'file') {
+        throw LegacyConflictError.from(e, {
+          connection: this.name,
+          driver: this.tech,
+          op: 'write',
+        });
+      }
+      throw e;
+    }
+  }
+
+  /** Removes the old content of a replaced file; never fails. */
+  private async _removeOld(client: Client, old: string): Promise<void> {
+    await client.remove(old).catch((removing: unknown) => {
+      if (client.closed) {
+        this._leave(old);
+      } else {
+        log.warn('The old content of a replaced file could not be removed', removing, {
+          connection: this.name,
+          path: old,
+        });
+      }
+    });
+  }
+
+  /** Tells where the contents are when a file could not be replaced nor put back. */
+  private _logApart(e: unknown, names: { path: string; old: string; new: string }): void {
+    log.error('A file is not under its name: replacing it failed half way', e, {
+      connection: this.name,
+      ...names,
+      hint: 'The server refused, or the connection dropped, between two renames; `old` holds the content before the write, `new` the one written.',
+      fix: 'Rename `new` (or `old`) to `path` by hand, or write the file again and remove both.',
+    });
   }
 
   /** The entry of an item of the listing of the folder `parent`. */
@@ -731,13 +835,18 @@ export class LegacyFtp extends LegacyBase<Client, LegacyFtpOptions> implements L
 
   /**
    * A path relative to the root, normalized: no empty or `.` segments. The path comes with the
-   * call, so a wrong one is the caller's input, not a mistake of the code.
+   * call, so a wrong one is the caller's input, not a mistake of the code. A `..` between
+   * backslashes counts too: a Windows server reads them as separators.
    * @throws {LegacyRequestError} for an absolute path (a leading `/`), a path with `..`, or the
    * root where an item is needed.
    */
   private _relative(path: string, op: string, canBeRoot: boolean): string {
     const parts = path.split('/').filter((i) => i !== '' && i !== '.');
-    if (path.startsWith('/') || parts.includes('..') || (!canBeRoot && parts.length === 0)) {
+    if (
+      path.startsWith('/') ||
+      path.split(/[\\/]/).includes('..') ||
+      (!canBeRoot && parts.length === 0)
+    ) {
       throw new LegacyRequestError({ connection: this.name, driver: this.tech, op, path });
     }
     return parts.join('/');

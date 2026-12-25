@@ -250,13 +250,18 @@ export class LegacyFilesMemory implements LegacyFiles {
   }
 
   /**
-   * The path relative to the root, with empty and `.` parts left out.
+   * The path relative to the root, with empty and `.` parts left out; a `..` between backslashes
+   * is refused as by the drivers.
    * @throws {LegacyRequestError} for an absolute path, a path with `..`, or the root where an
    * item is needed.
    */
   private _relative(path: string, op: string, canBeRoot: boolean): string {
     const parts = path.split('/').filter((p) => p !== '' && p !== '.');
-    if (path.startsWith('/') || parts.includes('..') || (!canBeRoot && parts.length === 0)) {
+    if (
+      path.startsWith('/') ||
+      path.split(/[\\/]/).includes('..') ||
+      (!canBeRoot && parts.length === 0)
+    ) {
       throw new LegacyRequestError({
         connection: this._connection,
         driver: this._driver,
