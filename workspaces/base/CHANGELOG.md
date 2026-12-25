@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.38 (2026-12-25)
+
+legacy: a connection another area builds for itself is not built again by the pool when that build failed
+
 ## 2.0.37 (2026-12-25)
 
 legacy: ftp, sftp, ssh, ldap, imap and soap hold on cut connections and time limits
