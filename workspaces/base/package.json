@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/legacy",
-  "version": "2.0.39",
+  "version": "2.0.40",
   "description": "The base of the Leyyo legacy connections (SFTP, SSH, FTP, LDAP, SOAP, IMAP): lifecycle, pool, setup, errors and the shared file types",
   "keywords": [
     "leyyo",
@@ -44,7 +44,7 @@
     "node": ">=24"
   },
   "scripts": {
-    "build": "rimraf dist && tsc -p tsconfig.build.json && node -e \"const fs=require('node:fs');fs.existsSync('src/assets')&&fs.cpSync('src/assets','dist/assets',{recursive:true})\" && leyyo-build manifest",
+    "build": "leyyo build",
     "test": "vitest run",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
@@ -60,9 +60,9 @@
     "x:type": "tsc --noEmit"
   },
   "peerDependencies": {
-    "@leyyo/core": "^2.0.317"
+    "@leyyo/core": "^2.0.321"
   },
   "devDependencies": {
-    "@leyyo/core": "^2.0.317"
+    "@leyyo/core": "^2.0.321"
   }
 }

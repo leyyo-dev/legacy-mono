@@ -2,7 +2,7 @@ import { describe, test } from 'vitest';
 import { strict as assert } from 'node:assert';
 import { text } from 'node:stream/consumers';
 import { Readable } from 'node:stream';
-import { errorTexts } from '@leyyo/core';
+import { errorI18n } from '@leyyo/core';
 import { testMatch, testTool } from '@leyyo/core/testing';
 import {
   LegacyAuthenticationError,
@@ -117,7 +117,7 @@ describe('memory files', () => {
     const json = wrong.toPublicJSON();
     assert.deepEqual(json.params, { op: 'read', path: '/etc/passwd' });
     assert.equal(json.message, 'Legacy system refused the request (read)');
-    assert.equal(errorTexts.localize(wrong), json.message);
+    assert.equal(errorI18n.localize(wrong), json.message);
   });
 
   test('[legacy-t249] every error class of the package keeps the connection and the driver out of an answer', () => {
