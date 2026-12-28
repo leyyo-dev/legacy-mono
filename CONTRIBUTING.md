@@ -17,7 +17,7 @@ a CI runs needs it.
 
 English, JSDoc on every export, `.ts` extensions in relative imports, `import type`, full
 strictness, no `any`, standard TC39 decorators, `@leyyo/core` imported first. FQNs come from each
-package's `src/namespace.ts` (`FQN.of('X')`, prefix `leyyo.legacy`), made with `leyyo g fqn leyyo.legacy -w base`.
+package's `src/leyyo/namespace.ts` (`FQN.of('X')`, prefix `leyyo.legacy`), made with `leyyo g fqn leyyo.legacy -w base`.
 
 - Legacy systems are data sources (the leyyo `dsr` rule): a driver `Legacy{Driver}` extends
   `LegacyBase`, its setup `LegacySetup` (`.configure(...)`, `.native(...)`, `.attach()`); its config
@@ -46,7 +46,7 @@ package's `src/namespace.ts` (`FQN.of('X')`, prefix `leyyo.legacy`), made with `
   `HookAddOptions` (`override`). A new driver forwards `hooks` the same way. `LegacySsh` takes
   them before its `tech`, so `LegacySftp` passes them on. A `LegacySftp` that bucket-sftp shares
   keeps the hooks of its own setup.
-- Every package registers itself with `packageGuard` in `src/guard.ts`, the first import of its
+- Every package registers itself with `packageGuard` in `src/leyyo/guard.ts`, the first import of its
   `index.ts`. Error texts and literal texts live in `src/assets/i18n/en.json`; a test checks them.
 
 ## Tests

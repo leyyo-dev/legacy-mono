@@ -7,9 +7,10 @@ import {
   type TransportInsecure,
 } from '@leyyo/core';
 import type { LegacyOptions } from '@leyyo/legacy';
+import { FQN } from '../leyyo/namespace.ts';
 
 /** The FQN of `LegacySshConfig`, its token in `.configure(...)`. */
-export const LEGACY_SSH_CONFIG = 'leyyo.legacy.ssh.LegacySshConfig';
+export const LEGACY_SSH_CONFIG = FQN.of('LegacySshConfig');
 
 /**
  * The options of an SSH connection. The other options of ssh2's `ConnectConfig` (algorithms, an

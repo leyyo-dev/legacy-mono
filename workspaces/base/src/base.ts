@@ -22,6 +22,7 @@ import { LegacyTimeoutError } from './legacy-timeout.error.ts';
 import { LegacyUnavailableError } from './legacy-unavailable.error.ts';
 import { legacyHooks, type LegacyHook } from './hooks.ts';
 import { legacyMetrics, type LegacyOperation, type OperationResult } from './metrics.ts';
+import { FQN } from './leyyo/namespace.ts';
 
 /** One of the error classes of the package. */
 export type LegacyErrorClass =
@@ -34,7 +35,7 @@ export type LegacyErrorClass =
   | typeof LegacyRequestError
   | typeof LegacySystemError;
 
-const log = logger.named('leyyo.legacy.LegacyBase');
+const log = logger.named(FQN.of('LegacyBase'));
 
 /** The error classes of the package: the answers of a legacy system, or its absence. */
 const OWN_CLASSES: readonly LegacyErrorClass[] = [

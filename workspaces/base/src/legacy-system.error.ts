@@ -1,5 +1,5 @@
 import { BaseError, ErrorDef } from '@leyyo/core';
-import { FQN } from './namespace.ts';
+import { FQN } from './leyyo/namespace.ts';
 import { LEGACY_INTERNAL_PARAMS } from './internal-params.ts';
 
 /** Any other failure of the legacy system or of its library. */

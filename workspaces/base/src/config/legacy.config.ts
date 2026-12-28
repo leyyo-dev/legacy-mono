@@ -1,7 +1,8 @@
 import { Config, Field } from '@leyyo/core';
+import { FQN } from '../leyyo/namespace.ts';
 
 /** The FQN of `LegacyConfig`. */
-export const LEGACY_CONFIG = 'leyyo.legacy.LegacyConfig';
+export const LEGACY_CONFIG = FQN.of('LegacyConfig');
 
 /**
  * The settings of every legacy connection of the process, `LEGACY_*`: operations force the open

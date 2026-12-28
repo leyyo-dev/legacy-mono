@@ -1,6 +1,7 @@
 import { builtin, connections, registry } from '@leyyo/core';
 import type { LegacyBase } from './base.ts';
 import { legacies, type LegacyBaseClass } from './pool.ts';
+import { FQN } from './leyyo/namespace.ts';
 
 /** What `@InjectLegacy` was given. */
 interface InjectLegacyOptions {
@@ -8,9 +9,9 @@ interface InjectLegacyOptions {
   readonly name?: string;
 }
 
-const injectLegacyDef = builtin('leyyo.legacy.InjectLegacy', () =>
+const injectLegacyDef = builtin(FQN.of('InjectLegacy'), () =>
   registry.define<InjectLegacyOptions, 'accessor'>({
-    fqn: 'leyyo.legacy.InjectLegacy',
+    fqn: FQN.of('InjectLegacy'),
     targets: ['accessor'],
     category: 'di',
     tags: ['legacy'],

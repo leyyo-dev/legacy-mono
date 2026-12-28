@@ -14,10 +14,11 @@ import {
 import type { LegacyBase } from './base.ts';
 import { LegacyUnavailableError } from './legacy-unavailable.error.ts';
 import { legacies } from './pool.ts';
+import { FQN } from './leyyo/namespace.ts';
 
 // The pool with the methods the package uses itself.
 
-const log = logger.named('leyyo.legacy.LegacyHost');
+const log = logger.named(FQN.of('LegacyHost'));
 /** The watch of the pool (`@leyyo/core`): tells of a late attach and keeps the work it began. */
 const watch = legacies.$leyyo.watch;
 

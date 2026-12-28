@@ -1,4 +1,4 @@
-import './guard.ts';
+import './leyyo/guard.ts';
 import './literals.ts';
 
 export { LEGACY_FTP_CONFIG, LegacyFtpConfig, type LegacyFtpOptions } from './config/ftp.config.ts';

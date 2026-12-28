@@ -7,9 +7,10 @@ import {
   type TransportInsecure,
 } from '@leyyo/core';
 import type { LegacyOptions } from '@leyyo/legacy';
+import { FQN } from '../leyyo/namespace.ts';
 
 /** The FQN of `LegacyLdapConfig`, its token in `.configure(...)`. */
-export const LEGACY_LDAP_CONFIG = 'leyyo.legacy.ldap.LegacyLdapConfig';
+export const LEGACY_LDAP_CONFIG = FQN.of('LegacyLdapConfig');
 
 /**
  * The options of an LDAP connection. The other options of ldapts' `ClientOptions` (`tlsOptions`

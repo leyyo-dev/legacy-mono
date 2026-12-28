@@ -9,9 +9,10 @@ import {
 import type { LegacyOptions } from '@leyyo/legacy';
 import type { LegacySoapPasswordType } from '../legacy-soap-password-type.ts';
 import type { LegacySoapSecurity } from '../legacy-soap-security.ts';
+import { FQN } from '../leyyo/namespace.ts';
 
 /** The FQN of `LegacySoapConfig`, its token in `.configure(...)`. */
-export const LEGACY_SOAP_CONFIG = 'leyyo.legacy.soap.LegacySoapConfig';
+export const LEGACY_SOAP_CONFIG = FQN.of('LegacySoapConfig');
 
 /**
  * A SOAP header: XML as text (`<h:Token xmlns:h="urn:x">abc</h:Token>`), or an object the soap

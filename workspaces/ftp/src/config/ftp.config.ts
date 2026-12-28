@@ -8,9 +8,10 @@ import {
 } from '@leyyo/core';
 import type { LegacyOptions } from '@leyyo/legacy';
 import type { LegacyFtpSecurity } from '../legacy-ftp-security.ts';
+import { FQN } from '../leyyo/namespace.ts';
 
 /** The FQN of `LegacyFtpConfig`, its token in `.configure(...)`. */
-export const LEGACY_FTP_CONFIG = 'leyyo.legacy.ftp.LegacyFtpConfig';
+export const LEGACY_FTP_CONFIG = FQN.of('LegacyFtpConfig');
 
 /**
  * The options of an FTP connection. Transfers are always passive (basic-ftp has no active mode).

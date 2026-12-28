@@ -3,6 +3,7 @@
 import { defineLiteral } from '@leyyo/core';
 import { LegacySoapPasswordTypeItems } from './legacy-soap-password-type.ts';
 import { LegacySoapSecurityItems } from './legacy-soap-security.ts';
+import { FQN } from './leyyo/namespace.ts';
 
-defineLiteral(LegacySoapSecurityItems, 'leyyo.legacy.soap.LegacySoapSecurity');
-defineLiteral(LegacySoapPasswordTypeItems, 'leyyo.legacy.soap.LegacySoapPasswordType');
+defineLiteral(LegacySoapSecurityItems, FQN.of('LegacySoapSecurity'));
+defineLiteral(LegacySoapPasswordTypeItems, FQN.of('LegacySoapPasswordType'));

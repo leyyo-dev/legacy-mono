@@ -7,9 +7,10 @@ import {
   type TransportInsecure,
 } from '@leyyo/core';
 import type { LegacyOptions } from '@leyyo/legacy';
+import { FQN } from '../leyyo/namespace.ts';
 
 /** The FQN of `LegacyImapConfig`, its token in `.configure(...)`. */
-export const LEGACY_IMAP_CONFIG = 'leyyo.legacy.imap.LegacyImapConfig';
+export const LEGACY_IMAP_CONFIG = FQN.of('LegacyImapConfig');
 
 /**
  * The options of an IMAP connection. The other options of imapflow (`tls`, `doSTARTTLS`, a

@@ -2,5 +2,6 @@
 // lists): their texts are under these FQNs, and they are `literal` stereotypes.
 import { defineLiteral } from '@leyyo/core';
 import { LegacyFtpSecurityItems } from './legacy-ftp-security.ts';
+import { FQN } from './leyyo/namespace.ts';
 
-defineLiteral(LegacyFtpSecurityItems, 'leyyo.legacy.ftp.LegacyFtpSecurity');
+defineLiteral(LegacyFtpSecurityItems, FQN.of('LegacyFtpSecurity'));

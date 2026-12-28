@@ -1,8 +1,9 @@
 import { Config, Field, Sealed } from '@leyyo/core';
 import { LegacySshCommonConfig, type LegacySshOptions } from '@leyyo/legacy-ssh';
+import { FQN } from '../leyyo/namespace.ts';
 
 /** The FQN of `LegacySftpConfig`, its token in `.configure(...)`. */
-export const LEGACY_SFTP_CONFIG = 'leyyo.legacy.sftp.LegacySftpConfig';
+export const LEGACY_SFTP_CONFIG = FQN.of('LegacySftpConfig');
 
 /**
  * The options of an SFTP connection: those of SSH and the folder its paths are relative to. The
