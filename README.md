@@ -20,6 +20,8 @@
 <!-- banner:end -->
 <!-- prettier-ignore-end -->
 
+_Connection adapters for legacy systems such as FTP, SFTP, SSH, LDAP, SOAP, and IMAP._
+
 🟩 leyyo
 🟩 monorepo
 
